@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LazyMotion, domAnimation, m } from 'framer-motion';
 import { CalendarDays, CalendarCheck2, Sparkles, User } from 'lucide-react';
 import { fetchBootstrap, fetchClientAppointments, fetchClientProfile } from './api';
@@ -11,23 +11,42 @@ import { loadStoredToken, useAppStore } from './store';
 import type { NavTab, VerticalCode } from './types';
 import type { BeforeAfterStudioRenderer } from './visionEngine';
 
+const LazyAdminApp = lazy(() => import('./components/AdminApp'));
+const LazyPortalLauncher = lazy(() =>
+  import('./components/PortalLauncher').then((mod) => ({ default: mod.PortalLauncher }))
+);
+
 const VERTICAL_LABELS: Record<VerticalCode, string> = {
-  NAIL_STUDIO: '💅 Uñas',
-  BROW_STUDIO: '👁️ Cejas',
-  LASH_STUDIO: '✨ Pestañas',
-  HAIR_STUDIO: '💇 Cabello',
-  BARBER_STUDIO: '💈 Barbería',
-  SKIN_STUDIO: '💆 Facial',
+  NAIL_STUDIO: 'Uñas',
+  BROW_STUDIO: 'Cejas',
+  LASH_STUDIO: 'Pestañas',
+  HAIR_STUDIO: 'Cabello',
+  BARBER_STUDIO: 'Barbería',
+  SKIN_STUDIO: 'Facial',
 };
 
 function applyThemeTokens(primary: string, accent: string, bg: string) {
   const root = document.documentElement;
   root.style.setProperty('--brand-primary', primary || '#8B2635');
   root.style.setProperty('--brand-accent', accent || '#C8A27A');
-  root.style.setProperty('--brand-bg', bg || '#FCF9F6');
+  root.style.setProperty('--brand-bg', bg || '#FAF7F4');
 }
 
-export function App() {
+function resolveRouteMode(): { mode: 'portal' | 'admin' | 'client'; slug: string } {
+  const pathname = (typeof window !== 'undefined' ? window.location.pathname : '/').replace(/\/+$/, '') || '/';
+  const bodySlug = document.body.getAttribute('data-tenant-slug') || 'deicy-yuliana';
+  if (pathname === '/') return { mode: 'portal', slug: bodySlug };
+  if (pathname === '/admin') return { mode: 'admin', slug: bodySlug };
+  const adminMatch = pathname.match(/^\/s\/([^/]+)\/admin$/);
+  if (adminMatch) return { mode: 'admin', slug: decodeURIComponent(adminMatch[1]) };
+  const clientMatch = pathname.match(/^\/s\/([^/]+)$/);
+  if (clientMatch) return { mode: 'client', slug: decodeURIComponent(clientMatch[1]) };
+  const attrMode = document.body.getAttribute('data-route-mode');
+  if (attrMode === 'portal' || attrMode === 'admin') return { mode: attrMode, slug: bodySlug };
+  return { mode: 'client', slug: bodySlug };
+}
+
+function ClientStudioApp() {
   const store = useAppStore();
   const {
     slug,
@@ -113,7 +132,6 @@ export function App() {
     );
   }
 
-  // Registro Previo Obligatorio (WhatsApp = solo puerta de entrada con /s/{slug})
   if (!clientToken || !clientProfile) {
     return (
       <>
@@ -153,8 +171,8 @@ export function App() {
   return (
     <LazyMotion features={domAnimation}>
       <div className="min-h-[100dvh] w-full flex flex-col bg-[var(--brand-bg)] overflow-x-clip">
-        {/* TOP BAR ULTRA COMPACTA (48px) SIN DOBLE ENCABEZADO */}
-        <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#EDE4DB]">
+        {/* Top Bar Compacta Editorial */}
+        <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-black/[0.05]">
           <div className="max-w-2xl mx-auto px-3.5 h-12 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center font-display font-bold text-xs overflow-hidden shrink-0">
@@ -168,18 +186,17 @@ export function App() {
                 <div className="font-display font-bold text-sm text-[#1F1A18] truncate leading-tight">
                   {tenant.brand_name}
                 </div>
-                <div className="text-[10px] text-[#6C635E] truncate leading-tight">
+                <div className="text-[10px] text-[#78716C] truncate leading-tight">
                   {tenant.municipality || 'Estudio de Belleza'}
                 </div>
               </div>
             </div>
 
-            <div className="text-[11px] font-semibold text-[#473E3A] bg-[#F6F1EB] px-2.5 py-1 rounded-full shrink-0 truncate max-w-[130px]">
-              Hola, {clientProfile.full_name.split(' ')[0]}
+            <div className="text-[11px] font-semibold text-[#473E3A] bg-[#FAF7F4] px-3 py-1 rounded-full shrink-0 truncate max-w-[130px]">
+              {clientProfile.full_name.split(' ')[0]}
             </div>
           </div>
 
-          {/* Tira horizontal de Especialidades (si tiene > 1 activa o en Estudio) */}
           {activeTab === 'studio' && (
             <div className="max-w-2xl mx-auto px-3.5 pb-2 pt-0.5 flex gap-1.5 overflow-x-auto no-scrollbar">
               {activeVerticals.map((vCode) => {
@@ -189,10 +206,8 @@ export function App() {
                     key={vCode}
                     type="button"
                     onClick={() => store.setActiveVertical(vCode)}
-                    className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 transition-all ${
-                      active
-                        ? 'bg-[var(--brand-primary)] text-white shadow-sm'
-                        : 'bg-[#F5EFEA] text-[#57534E]'
+                    className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold shrink-0 transition-all ${
+                      active ? 'bg-[var(--brand-primary)] text-white shadow-sm' : 'bg-[#FAF7F4] text-[#57534E]'
                     }`}
                   >
                     {VERTICAL_LABELS[vCode] || vCode}
@@ -203,7 +218,6 @@ export function App() {
           )}
         </header>
 
-        {/* ÁREA PRINCIPAL CON TRANSICIONES FLUIDAS */}
         <main className="flex-1 w-full">
           <AnimatePresence mode="wait">
             <m.div
@@ -238,10 +252,9 @@ export function App() {
           </AnimatePresence>
         </main>
 
-        {/* BOTTOM NAVIGATION BAR TIPO APP NATIVA (>= 48px TARGETS) */}
         <nav
           aria-label="Navegación principal"
-          className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-lg border-t border-[#E8DFD7] safe-pb"
+          className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-lg border-t border-black/[0.06] safe-pb"
         >
           <div className="max-w-2xl mx-auto grid grid-cols-4 h-16">
             {navItems.map(({ id, label, Icon, badge }) => {
@@ -256,7 +269,7 @@ export function App() {
                   }`}
                 >
                   <div className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.8} />
+                    <Icon className="w-5 h-5" strokeWidth={active ? 2.2 : 1.6} />
                     {badge !== undefined && badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--brand-primary)] text-white text-[10px] font-bold flex items-center justify-center">
                         {badge}
@@ -270,7 +283,6 @@ export function App() {
           </div>
         </nav>
 
-        {/* TOAST DISCRETO */}
         {toastMsg && (
           <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-full bg-[#1F1A18] text-white text-xs font-semibold shadow-xl max-w-[90vw] truncate">
             {toastMsg}
@@ -280,4 +292,30 @@ export function App() {
     </LazyMotion>
   );
 }
+
+export function App() {
+  const { mode, slug } = resolveRouteMode();
+  const fallback = (
+    <div className="min-h-[100dvh] flex items-center justify-center bg-[#FAF7F4] text-xs font-semibold text-[#78716C]">
+      Cargando...
+    </div>
+  );
+
+  if (mode === 'portal') {
+    return (
+      <Suspense fallback={fallback}>
+        <LazyPortalLauncher />
+      </Suspense>
+    );
+  }
+  if (mode === 'admin') {
+    return (
+      <Suspense fallback={fallback}>
+        <LazyAdminApp initialSlug={slug} />
+      </Suspense>
+    );
+  }
+  return <ClientStudioApp />;
+}
+
 export default App;

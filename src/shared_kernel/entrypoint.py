@@ -140,7 +140,7 @@ async def tenant_icon_svg(slug: str):
     return Response(content=svg, media_type="image/svg+xml")
 
 
-def _render_client_html_for_slug(slug: str) -> HTMLResponse:
+def _render_spa_html_for_slug(slug: str, route_mode: str = "client") -> HTMLResponse:
     store = get_saas_store()
     try:
         tenant = store.get_tenant_or_404(slug)
@@ -151,18 +151,26 @@ def _render_client_html_for_slug(slug: str) -> HTMLResponse:
         )
 
     dist_index = DIST_DIR / "index.html"
-    client_file = dist_index if dist_index.exists() else (PUBLIC_DIR / "index.html")
-    if not client_file.exists():
-        return HTMLResponse("<h1>Beauty Intelligence</h1><p>Portal en construcción.</p>")
+    if not dist_index.exists():
+        return HTMLResponse("<h1>Beauty Intelligence</h1><p>Ejecuta vite build en apps/web.</p>", status_code=503)
 
-    raw = client_file.read_text(encoding="utf-8")
-    safe_title = html.escape(f"{tenant['brand_name']} · Reserva tu Cita")
-    safe_desc = html.escape(tenant["slogan"] or f"Agenda tu cita en {tenant['brand_name']}")
+    raw = dist_index.read_text(encoding="utf-8")
+    if route_mode == "portal":
+        safe_title = "Beauty Intelligence · Plataforma Multi-Salón"
+        safe_desc = "Crea tu salón white-label y comparte tu enlace directo por WhatsApp."
+    elif route_mode == "admin":
+        safe_title = html.escape(f"{tenant['brand_name']} · Panel de Administración")
+        safe_desc = html.escape(tenant["slogan"] or "Centro de Control del Salón")
+    else:
+        safe_title = html.escape(f"{tenant['brand_name']} · Reserva tu Cita")
+        safe_desc = html.escape(tenant["slogan"] or f"Agenda tu cita en {tenant['brand_name']}")
+
     safe_slug = html.escape(tenant["slug"])
     safe_theme = html.escape(tenant["theme"]["primary_color"])
 
     rendered = (
         raw.replace("__TENANT_SLUG__", safe_slug)
+        .replace("__ROUTE_MODE__", html.escape(route_mode))
         .replace("__OG_TITLE__", safe_title)
         .replace("__OG_DESC__", safe_desc)
         .replace("__THEME_COLOR__", safe_theme)
@@ -172,38 +180,29 @@ def _render_client_html_for_slug(slug: str) -> HTMLResponse:
 
 @app.get("/", response_class=HTMLResponse, tags=["Experiencia Web"])
 async def serve_entry_portal():
-    """Portal inicial claro: separa sin confusión Acceso Administración vs. App de Clientas (WhatsApp Link)."""
-    launcher = PUBLIC_DIR / "launcher.html"
-    if launcher.exists():
-        return FileResponse(launcher)
-    return _render_client_html_for_slug("default")
+    """Portal inicial moderno en React/Tailwind."""
+    return _render_spa_html_for_slug("default", route_mode="portal")
 
 
 @app.get("/s/{slug}", response_class=HTMLResponse, tags=["Experiencia Web"])
 async def serve_client_app(slug: str):
     """Link directo de WhatsApp (App Zero-Install PWA) personalizado con marca y logo del salón."""
-    return _render_client_html_for_slug(slug)
+    return _render_spa_html_for_slug(slug, route_mode="client")
 
 
 @app.get("/app", response_class=HTMLResponse, tags=["Experiencia Web"])
 async def serve_default_client_app():
     """Acceso rápido al salón principal en vista clienta."""
-    return _render_client_html_for_slug("default")
+    return _render_spa_html_for_slug("default", route_mode="client")
 
 
 @app.get("/admin", response_class=HTMLResponse, tags=["Administración"])
 async def serve_admin_portal():
-    """Centro de Control del Salón: Brand Kit (Logo/Eslogan/Colores), Agenda, Servicios y Link WhatsApp."""
-    admin_file = PUBLIC_DIR / "admin.html"
-    if admin_file.exists():
-        return FileResponse(admin_file)
-    return HTMLResponse("<h1>Panel Admin</h1>")
+    """Centro de Control del Salón en React/Tailwind."""
+    return _render_spa_html_for_slug("default", route_mode="admin")
 
 
 @app.get("/s/{slug}/admin", response_class=HTMLResponse, tags=["Administración"])
 async def serve_tenant_admin_portal(slug: str):
     """Centro de Control apuntando directamente al salón indicado."""
-    admin_file = PUBLIC_DIR / "admin.html"
-    if admin_file.exists():
-        return FileResponse(admin_file)
-    return HTMLResponse("<h1>Panel Admin</h1>")
+    return _render_spa_html_for_slug(slug, route_mode="admin")

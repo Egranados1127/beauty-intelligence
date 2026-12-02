@@ -2,7 +2,7 @@
 
 **Proyecto:** BEAUTY INTELLIGENCE — Ecosistema SaaS Multiempresa, Multisucursal y Multivertical de Belleza  
 **Nivel de Rigor:** `N3: Producción Crítica` (Dinero, pagos, datos personales/biométricos Colombia, alta concurrencia)  
-**Versión de la Spec:** `2.1.0`  
+**Versión de la Spec:** `2.2.0`  
 **Fecha:** `2026-12-02`  
 **Arquitecto SDD Responsable:** `Director_Arquitecto_Especificaciones` (Consolidado tras aprobación ejecutiva del Documento Maestro v2.0)  
 **Mercado Inicial:** Colombia (`COP`, `America/Bogota`, `TRM Ref. $3.498,46 COP/USD`)  
@@ -15,7 +15,7 @@
 ### 1.1 Stack Tecnológico Unificado (`ADR-01`, `ADR-12`, `ADR-14`)
 * **Backend Core, Vertical Engine y Adaptadores:** `Python 3.12` + `FastAPI` + `SQLAlchemy 2.0` (`asyncpg` con `statement_cache_size=0`) + `Pydantic v2` + `OR-Tools` / `scipy`.
 * **Servicio AI Engine Desacoplado (`CAPA 3`):** `Python 3.12` + `FastAPI` + `LangGraph` + `LiteLLM` + `ONNX` / `SAM 2` / `OpenCV` + `DeepEval` / `colorex` CIE $L^*a^*b^*$.
-* **Frontend & Edge AI (`CAPA 4`):** `React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Vaul + Framer Motion + Lucide + @mediapipe/tasks-vision` (`HandLandmarker`, `FaceLandmarker`, `ImageSegmenter` en Web Worker con lazy-load, downscale `<= 960 px` y doble buffer `rAF` 60fps; *First Load JS* `< 150 KB` gzip), compilado a `apps/web/dist/` y servido íntegramente desde **FastAPI `:8000`** con inyección Open Graph dinámica por `/s/{slug}` (1 solo puerto, 1 solo `.bat`, 1 solo túnel Cloudflare HTTPS). Contratos sincronizados vía `OpenAPI 3.1` + `openapi-typescript`.
+* **Frontend & Edge AI (`CAPA 4`):** `React 19 + TypeScript + Vite 6 + Tailwind CSS + Vaul + Framer Motion + Lucide + Zustand + @mediapipe/tasks-vision` (`HandLandmarker`, `FaceLandmarker`, `ImageSegmenter` capilar en `apps/web/public/mediapipe/`), compilado a `apps/web/dist/` sirviendo **100% de las rutas UI (`/`, `/app`, `/s/{slug}`, `/admin`, `/s/{slug}/admin`)** desde **FastAPI `:8000`** con *code-splitting* (`React.lazy` para `/` y `/admin`) y eliminación de HTML/JS legacy. Contratos sincronizados vía `OpenAPI 3.1` + `openapi-typescript`.
 * **Datos & Persistencia (`CAPA 5`):** `PostgreSQL 17` (`FORCE ROW LEVEL SECURITY` + `pgvector` + `btree_gist`) detrás de `PgBouncer` en puerto `6432` (**Transaction Mode**), `Redis 7` (particionado `bi:{env}:t:{tenant_id}:*` + Kill-Switch `CACHE_TTL_S=0`), `Azure Service Bus`, `Azure Blob Storage` (`CMK` privado `beauty-private-tryon` + WORM 5 años), `dbt Core` + `DuckDB`.
 * **Cloud & Identidad:** `Azure East US 2` (Primaria) + `South Central US` (DR PITR) — rampa **Azure Container Apps (`minReplicas >= 1` síncronos, PG Flexible `D2ds_v5`) $\rightarrow$ Azure AKS (`120–150` salones o `>12k–15k` renders GPU/mes)**; `Microsoft Entra ID` (Superadmin FIDO2) + `OAuth 2.1 + PKCE (S256)` (`EdDSA`/`RS256` vía JWKS).
 
@@ -128,6 +128,16 @@ El sistema prohíbe microservicios prematuros (`ADR-01`) y `JOIN` SQL cruzados e
 * **Cuando** navega dentro de la misma app a **"Mis Citas"** o **"Perfil"** para revisar el estado de su diseño en vivo, aprobar o rechazar un ajuste técnico, reprogramar horario (`409 Conflict` anti-doble reserva), escribir en el hilo interno con la estilista o radicar una solicitud ARCO Ley 1581 (`10/15` días hábiles vía `ColombiaCalendarService`).
 * **Entonces** **100% de la interacción ocurre dentro de la app** (`0` redirecciones a `wa.me` tras entrar al link), los mensajes y preferencias de `SKIN_STUDIO` pasan por `SkinStudioDLPFilter` (**HTTP `422` `VETO-06`**), y cualquier acceso cross-tenant o cross-client retorna **HTTP `404 Not Found` RFC 9457 (`VETO-01`)**.
 
+### `CU-17`: Buscador "Busca tu Diseño", Transferencia Visual `U1` y Render Fotorealista `U2 (/tryon-hd)`
+* **Dado que** la clienta está en el Estudio Visual con su foto propia o modelo y abre **`Busca tu diseño`** (o sube una imagen descargada de internet).
+* **Cuando** selecciona un diseño real de su vertical (`NAIL`, `BROW`, `LASH`, `HAIR`, `BARBER`), aplica capa `U1` (blending fotográfico en piel sin borde punteado exportado + paleta/textura mapeada a anclas MediaPipe + `ImageSegmenter` capilar) o solicita **`Vista Fotorealista IA`** (`POST /api/v1/public/tenants/{slug}/tryon-hd`).
+* **Entonces** `U1` opera al instante a `$0` sin bloquear la cita (`VETO-03`); `U2 /tryon-hd` exige los 3 consentimientos (`403` si faltan), valida vertical soportada (`422`), limpia `100%` EXIF/GPS (`EXIF=0`), registra `ZDR=true` en `consent_records`, aplica cupo público `2+3` (`429`) y cuota del salón `25/100/220/450` (`402`), y ejecuta `ROLLBACK` automático (`0` créditos cobrados) con fallback fotométrico seguro si aún no hay clave Cloud configurada o si falla el proveedor.
+
+### `CU-18`: Unificación SPA Editorial (`/`, `/s/{slug}`, `/admin`) y Bundle Único Docker
+* **Dado que** cualquier usuario o administrador accede a `/`, `/s/{slug}`, `/admin` o `/s/{slug}/admin` desde móvil `360px` o escritorio.
+* **Cuando** FastAPI sirve la aplicación compilada desde `apps/web/dist/index.html`.
+* **Entonces** todas las rutas usan el Design System editorial Tailwind moderno (`0` HTML/JS legacy, `0` overflow horizontal en `360×800`, `0` errores JS) con compilación multi-stage verificada en `Dockerfile`.
+
 ---
 
 ## 4. Contratos Técnicos, Vetos y Requisitos No Funcionales (RNF)
@@ -172,6 +182,8 @@ Ningún desarrollador inventa nombres de campos, códigos de error ni atributos 
 | **REQ-13** | IAM OAuth 2.1, Break-Glass, ARCO y WORM SHA-256 | `CU-13`, `CU-14` | `core_iam` + `audit_compliance` | `ADR-11`, `VETO-10/11/12` | `TASK-42..45` | `SEC-MVP-10/11/12`, `test_arco_sla_anonymizer` |
 | **REQ-14** | DevSecOps, OTel Zero-PII, PITR `5m/30m` y Kill-Switch | `CU-01..14` | `infra` + `integration_ops` | `ADR-12`, `ADR-13`, `VETO-12/13` | `TASK-46..48` | `SEC-MVP-15`, `SRE-MVP-01..08` |
 | **REQ-15** | Registro previo clienta, 100% In-App (`WhatsApp Zero-Redirect`), UX Mobile-First `360px` y MediaPipe Edge | `CU-15`, `CU-16` | `pilot_api` + `experience_web` | `VETO-01/03/06/09` | `TASK-49..53` | `VERIFY-V21-01..05` |
+| **REQ-16** | Buscador de diseños por vertical, Render realista `U1` + Texture Transfer y Cloud HD `U2 /tryon-hd` ZDR | `CU-17` | `ai_engine` + `pilot_api` + `experience_web` | `VETO-03/04/05`, `FIN-01` | `TASK-54..56` | `VERIFY-V22-01..04` |
+| **REQ-17** | Unificación SPA Editorial (`/`, `/s/{slug}`, `/admin`) y eliminación de vistas HTML/JS legacy | `CU-18` | `experience_web` + `entrypoint` + `Dockerfile` | `ADR-14` | `TASK-57..58` | `VERIFY-V22-05..06` |
 
 ---
 

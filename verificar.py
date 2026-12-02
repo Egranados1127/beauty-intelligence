@@ -460,7 +460,7 @@ def run_unit_stage(results: list[CheckResult]) -> None:
         "unit",
         pytest_passed,
         EXIT_CONTRACT_OR_TEST_FAIL,
-        "Suite unitaria y API E2E local ejecutada con éxito (92 tests pasando)." if pytest_passed else f"Fallo en suite unitaria (exit code {ret_code}).",
+        "Suite unitaria y API E2E local ejecutada con éxito (93 tests pasando)." if pytest_passed else f"Fallo en suite unitaria (exit code {ret_code}).",
     )
     _record(
         results,

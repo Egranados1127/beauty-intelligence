@@ -229,23 +229,17 @@ def test_admin_service_creation_enforces_dlp_and_biosafety(isolated_client: Test
     assert bio_resp.status_code == 422
 
 
-def test_html_js_id_cross_reference():
-    """Regla 4 AGENTS.md: cruce mecánico de IDs entre HTML y JS (cero IDs huérfanos)."""
+def test_unified_spa_routes_and_no_legacy_html_js(isolated_client: TestClient):
+    """SPEC v2.2 CU-18: todas las rutas UI sirven apps/web/dist/index.html sin HTML/JS legacy."""
     public_dir = Path("apps/web/public")
-    pairs = [
-        ("index.html", "client.js"),
-        ("admin.html", "admin.js"),
-    ]
-    for html_name, js_name in pairs:
-        html_text = (public_dir / html_name).read_text(encoding="utf-8")
-        js_text = (public_dir / js_name).read_text(encoding="utf-8")
+    legacy_files = ["index.html", "client.js", "admin.html", "admin.js", "launcher.html", "studio_engine.js", "styles.css"]
+    for name in legacy_files:
+        assert not (public_dir / name).exists(), f"Archivo legacy aún presente en public/: {name}"
 
-        html_ids = set(re.findall(r'id="([^"]+)"', html_text))
-        js_refs = set(re.findall(r"\$\(\s*'([^']+)'\s*\)", js_text))
-        # Ignorar prefijos dinámicos con template literals
-        static_js_refs = {r for r in js_refs if "${" not in r}
-        missing = static_js_refs - html_ids
-        assert not missing, f"IDs referenciados en {js_name} pero ausentes en {html_name}: {missing}"
+    for route in ["/", "/s/deicy-yuliana", "/admin", "/s/deicy-yuliana/admin"]:
+        resp = isolated_client.get(route)
+        assert resp.status_code == 200, f"Fallo en ruta {route}"
+        assert "/assets/" in resp.text, f"Ruta {route} no sirve el bundle moderno Vite"
 
 
 def test_studio_catalog_and_design_brief_tech_validation(isolated_client: TestClient):
@@ -428,9 +422,11 @@ def test_dist_bundle_mediapipe_assets_and_whatsapp_zero_redirect(isolated_client
     dist_index = Path("apps/web/dist/index.html")
     assert dist_index.exists(), "El build de producción Vite debe existir en apps/web/dist/index.html"
 
-    # Cero enlaces salientes a WhatsApp en la app React cliente (WhatsApp es solo el link inicial)
+    # Cero enlaces salientes a WhatsApp en toda la app de clientas (WhatsApp es solo el link inicial en Admin)
     app_dir = Path("apps/web/src/app")
     for tsx in app_dir.rglob("*.ts*"):
+        if tsx.name == "AdminApp.tsx":
+            continue
         content = tsx.read_text(encoding="utf-8")
         assert "wa.me" not in content and "api.whatsapp.com" not in content, f"Fuga a WhatsApp encontrada en {tsx}"
 
@@ -443,4 +439,110 @@ def test_dist_bundle_mediapipe_assets_and_whatsapp_zero_redirect(isolated_client
     hand_model = Path("apps/web/public/mediapipe/models/hand_landmarker.task")
     wasm_bin = Path("apps/web/public/mediapipe/wasm/vision_wasm_internal.wasm")
     assert hand_model.exists() and wasm_bin.exists()
+
+
+def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient):
+    import base64
+    import io
+    from PIL import Image
+    from src.pilot_api.store import get_saas_store
+
+    slug = "deicy-yuliana"
+
+    # 1. Buscador especializado de diseños por vertical (curado + links externos sin SSRF)
+    search_res = isolated_client.get("/api/v1/public/designs/search?vertical=NAIL_STUDIO&q=almendra")
+    assert search_res.status_code == 200
+    sdata = search_res.json()
+    assert len(sdata["curated"]) >= 1
+    assert len(sdata["external_portals"]) == 2
+    # Proxy SSRF bloqueo estricto ante URL arbitraria interna
+    ssrf_block = isolated_client.get("/api/v1/public/designs/image-proxy?url=http://127.0.0.1:8000/admin")
+    assert ssrf_block.status_code == 404
+
+    # Crear imagen JPEG de prueba en memoria
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 120), (210, 170, 145)).save(buf, format="JPEG")
+    photo_b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 2. Vertical no soportada en Cloud HD (SKIN_STUDIO) -> HTTP 422 RFC 9457
+    bad_vert = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/tryon-hd",
+        json={"vertical_code": "SKIN_STUDIO", "photo_base64": photo_b64, "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True}},
+    )
+    assert bad_vert.status_code == 422
+
+    # 3. Sin consentimientos explícitos -> HTTP 403 SEC-MVP-04
+    no_consent = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/tryon-hd",
+        json={"vertical_code": "NAIL_STUDIO", "photo_base64": photo_b64, "consent": {"consent_biometric": False, "consent_ephemeral": False, "consent_zdr": False}},
+    )
+    assert no_consent.status_code == 403
+
+    # 4. Sin clave Cloud configurada -> 200 Fallback fotométrico seguro + ROLLBACK (0 créditos cobrados)
+    ok_fallback = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/tryon-hd",
+        json={
+            "vertical_code": "NAIL_STUDIO",
+            "photo_base64": photo_b64,
+            "design_spec": {"design_name": "Vino Velvet", "target_hex": "#7A1C32"},
+            "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+        },
+    )
+    assert ok_fallback.status_code == 200
+    fdata = ok_fallback.json()
+    assert fdata["status"] == "FALLBACK_NO_PROVIDER_KEY"
+    assert fdata["privacy"]["exif_tags_remaining"] == 0
+    assert fdata["privacy"]["zdr_enforced"] is True
+    assert fdata["finops"]["credit_action"] == "ROLLBACK"
+    assert fdata["finops"]["credits_charged"] == 0
+
+    # 5. Con proveedor Cloud simulado: verifica límite anónimo 2 -> 429 y rollback ante error
+    store = get_saas_store()
+    tenant = store.get_tenant_or_404(slug)
+    ledger = store.get_tenant_ledger(tenant)
+    start_bal = ledger.available_balance
+
+    # Rollback ante fallo del proveedor -> saldo intacto
+    res_err = store.run_hd_tryon(
+        slug,
+        {
+            "vertical_code": "NAIL_STUDIO",
+            "photo_base64": photo_b64,
+            "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+            "turnstile_token": "tok-err-rollback",
+            "_mock_cloud_renderer": lambda *_: (_ for _ in ()).throw(RuntimeError("GPU timeout")),
+        },
+    )
+    assert res_err["status"] == "FALLBACK_PROVIDER_ERROR_ROLLBACK"
+    assert res_err["finops"]["credit_action"] == "ROLLBACK"
+    assert ledger.available_balance == start_bal
+
+    # 2 éxitos anónimos y el 3ro bloqueado con 429
+    for _ in range(2):
+        ok_hd = store.run_hd_tryon(
+            slug,
+            {
+                "vertical_code": "NAIL_STUDIO",
+                "photo_base64": photo_b64,
+                "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+                "turnstile_token": "tok-anon-2",
+                "_mock_cloud_renderer": lambda *_: photo_b64,
+            },
+        )
+        assert ok_hd["status"] == "CLOUD_HD_SUCCEEDED"
+        assert ok_hd["finops"]["credits_charged"] == 1
+
+    import pytest
+    from src.ai_engine.finops.credit_ledger import AntiAbuseLimitReachedError
+    with pytest.raises(AntiAbuseLimitReachedError):
+        store.run_hd_tryon(
+            slug,
+            {
+                "vertical_code": "NAIL_STUDIO",
+                "photo_base64": photo_b64,
+                "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+                "turnstile_token": "tok-anon-2",
+                "_mock_cloud_renderer": lambda *_: photo_b64,
+            },
+        )
 

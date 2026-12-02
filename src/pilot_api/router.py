@@ -5,9 +5,10 @@ agendamiento con bloqueo GIST, probador virtual con cámara/foto + colorimetría
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from src.pilot_api.design_search import fetch_verified_image_bytes, search_designs_for_vertical
 from src.pilot_api.store import get_saas_store
 
 router = APIRouter(prefix="/api/v1", tags=["Beauty Intelligence SaaS API"])
@@ -74,6 +75,19 @@ class TryOnAnalyzePayload(BaseModel):
     consent_biometric: bool = False
     consent_ephemeral: bool = False
     consent_zdr: bool = False
+
+
+class TryOnHdPayload(BaseModel):
+    vertical_code: str = Field(default="NAIL_STUDIO")
+    photo_base64: str
+    mask_base64: Optional[str] = None
+    mask_landmarks: Optional[List[Dict[str, Any]]] = None
+    reference_image_base64: Optional[str] = None
+    design_spec: Optional[Dict[str, Any]] = None
+    consent: Dict[str, Any] = Field(default_factory=dict)
+    turnstile_token: str = Field(default="web-session-token")
+    preferred_provider: str = Field(default="AUTO")
+    retention_tier: str = Field(default="TRYON_EPHEMERAL")
 
 
 class ServiceCreatePayload(BaseModel):
@@ -305,6 +319,31 @@ async def public_tryon_analyze(slug: str, payload: TryOnAnalyzePayload):
         consent_ephemeral=payload.consent_ephemeral,
         consent_zdr=payload.consent_zdr,
     )
+
+
+@router.get("/public/designs/search")
+async def public_designs_search(vertical: str = "NAIL_STUDIO", q: str = ""):
+    return search_designs_for_vertical(vertical, q)
+
+
+@router.get("/public/designs/image-proxy")
+async def public_designs_image_proxy(url: str):
+    data, ctype = fetch_verified_image_bytes(url)
+    return Response(
+        content=data,
+        media_type=ctype,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@router.post("/public/tenants/{slug}/tryon-hd")
+async def public_tryon_hd(
+    slug: str,
+    payload: TryOnHdPayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.run_hd_tryon(slug, payload.model_dump(), token=x_client_token)
 
 
 @router.post("/admin/tenants/{slug}/verify-pin")

@@ -181,3 +181,95 @@ export function analyzeTryOnPhoto(
     body: JSON.stringify(payload),
   });
 }
+
+export function searchDesigns(vertical: string, q = ''): Promise<any> {
+  const qs = new URLSearchParams({ vertical, q });
+  return apiJson(`/api/v1/public/designs/search?${qs.toString()}`);
+}
+
+export function renderHdTryOn(
+  slug: string,
+  token: string | null,
+  payload: {
+    vertical_code: string;
+    photo_base64: string;
+    mask_base64?: string;
+    reference_image_base64?: string;
+    design_spec?: Record<string, unknown>;
+    consent: { consent_biometric: boolean; consent_ephemeral: boolean; consent_zdr: boolean };
+    turnstile_token?: string;
+  }
+): Promise<any> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/tryon-hd`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    token
+  );
+}
+
+/* ============================================================================
+   API PORTAL & ADMINISTRACIÓN UNIFICADA
+   ============================================================================ */
+export function fetchTenantsList(): Promise<{ default_slug: string; tenants: any[] }> {
+  return apiJson('/api/v1/tenants');
+}
+
+export function createTenant(payload: Record<string, unknown>): Promise<any> {
+  return apiJson('/api/v1/tenants', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function fetchAdminDashboard(slug: string): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/dashboard`);
+}
+
+export function verifyAdminPin(slug: string, pin: string): Promise<{ authenticated: boolean }> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/verify-pin`, {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  });
+}
+
+export function updateBrand(slug: string, payload: Record<string, unknown>): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/brand`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createService(slug: string, payload: Record<string, unknown>): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/services`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteService(slug: string, serviceId: string): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/services/${encodeURIComponent(serviceId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createProfessional(slug: string, payload: Record<string, unknown>): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/professionals`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyAdminAction(
+  slug: string,
+  appointmentId: string,
+  payload: { action: string; extra_minutes?: number; extra_price_cop?: number; tech_note?: string }
+): Promise<any> {
+  return apiJson(
+    `/api/v1/admin/tenants/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/action`,
+    { method: 'POST', body: JSON.stringify(payload) }
+  );
+}
+
+export function sendAdminMessage(slug: string, appointmentId: string, body: string): Promise<any> {
+  return apiJson(
+    `/api/v1/admin/tenants/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/messages`,
+    { method: 'POST', body: JSON.stringify({ body }) }
+  );
+}

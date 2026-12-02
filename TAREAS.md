@@ -100,3 +100,14 @@
 | **TASK-51** | `REQ-15` | `experience_web` + `ai_engine` | Instalar `Vite + React 19 + Tailwind + Vaul + Framer Motion + Lucide + Zustand + @mediapipe/tasks-vision` y construir Web Worker con `HandLandmarker` + `FaceLandmarker` + `ImageSegmenter` y doble buffer `rAF` 60fps (`<= 960 px`). | `VERIFY-V21-04` | `done` |
 | **TASK-52** | `REQ-15` | `experience_web` + `entrypoint` | Construir App Mobile-First (`Estudio`, `Agendar`, `Mis Citas`, `Perfil`, `Registro Previo`, 0 salidas `wa.me`), sincronizar Admin (chat/ajustes) y servir `apps/web/dist/` desde FastAPI `:8000`. | `VERIFY-V21-04..05` | `done` |
 | **TASK-53** | `REQ-15` | `qa` + `verificar.py` | Ejecutar `tsc --noEmit`, `vite build`, `pytest` y Playwright móvil `360x800` (`0` overflow horizontal, `>= 44/48px` targets, detección mano real). | `VERIFY-V21-01..05` | `done` |
+
+---
+
+## Fase 12: Experiencia Fotorealista v2.2 (`U1` Blending + Buscador "Busca tu Diseño" + `U2 /tryon-hd` + Unificación SPA `/` y `/admin`)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-54** | `REQ-16` | `SPEC.md` + `mediapipe` | Formalizar `SPEC.md` v2.2 (`CU-17/18`, `REQ-16/17`) y descargar `hair_segmenter.tflite` local. | `STATIC-01..04` | `done` |
+| **TASK-55** | `REQ-16` | `pilot_api` + `ai_engine` | Implementar `GET /designs/search`, proxy seguro de imágenes sin SSRF y `POST /tryon-hd` (`EXIF=0`, `ZDR=true`, cupos `2+3` y `AICreditLedger`, router Gemini/OpenAI/FLUX + fallback seguro). | `VERIFY-V22-01..04` | `done` |
+| **TASK-56** | `REQ-16` | `experience_web` | Mejorar `visionEngine.ts` (`U1` blending realista en piel, cero borde punteado en export, textura web mapeada a uñas, `ImageSegmenter` capilar real) y botón `Busca tu diseño` en Studio simplificado. | `VERIFY-V22-05` | `done` |
+| **TASK-57** | `REQ-17` | `experience_web` + `entrypoint` | Migrar `/` (`PortalLauncher`) y `/admin` (`AdminApp` lazy) a React/Tailwind 2026, unificar `entrypoint.py` en `apps/web/dist/` y retirar HTML/JS legacy. | `VERIFY-V22-05..06` | `done` |
+| **TASK-58** | `REQ-17` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), Playwright `360x800` (`/`, `/s/deicy-yuliana`, `/admin`), `docker build` + push a GitHub/Render. | `VERIFY-V22-01..06` | `done` |

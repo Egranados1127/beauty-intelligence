@@ -22,9 +22,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID, uuid4
 
+from src.ai_engine.finops.credit_ledger import AICreditLedger, PublicTryOnAntiAbuseGate
 from src.ai_engine.privacy.consent_manager import ConsentRecord, LiteLLMZeroDataRetentionRouter
 from src.ai_engine.privacy.exif_stripper import ImagePrivacySanitizer, ImageRetentionTier
 from src.ai_engine.visual.colorimetry import ColorimetryEngine
+from src.pilot_api.hd_tryon import run_hd_tryon_pipeline
 from src.booking_ops.domain.availability import MultiResourceAvailabilitySolver, ProfessionalProfile
 from src.booking_ops.domain.biosafety import BiosafetyGate
 from src.booking_ops.domain.models import (
@@ -497,8 +499,36 @@ class MultiTenantStudioStore:
         self.registry = get_vertical_registry()
         self.dlp_filter = SkinStudioDLPFilter()
         self.audit_ledger = WormAuditLedger()
+        self.anti_abuse_gate = PublicTryOnAntiAbuseGate()
+        self._tenant_ledgers: Dict[str, AICreditLedger] = {}
         self.state: Dict[str, Any] = {"default_slug": "deicy-yuliana", "tenants": {}}
         self._load_or_seed()
+
+    def get_tenant_ledger(self, tenant: Dict[str, Any]) -> AICreditLedger:
+        tid = tenant["tenant_id"]
+        if tid not in self._tenant_ledgers:
+            plan = tenant.get("plan_code", "BOUTIQUE_PRO")
+            self._tenant_ledgers[tid] = AICreditLedger(UUID(tid), plan_name=plan)
+        return self._tenant_ledgers[tid]
+
+    def run_hd_tryon(self, slug: str, payload: Dict[str, Any], token: Optional[str] = None) -> Dict[str, Any]:
+        verified_client: Optional[Dict[str, Any]] = None
+        if token:
+            tenant, verified_client = self._require_client_session(slug, token)
+        else:
+            tenant = self.get_tenant_or_404(slug)
+
+        result = run_hd_tryon_pipeline(
+            tenant=tenant,
+            ledger=self.get_tenant_ledger(tenant),
+            anti_abuse_gate=self.anti_abuse_gate,
+            dlp_filter=self.dlp_filter,
+            audit_ledger=self.audit_ledger,
+            payload=payload,
+            verified_client=verified_client,
+        )
+        self._save()
+        return result
 
     def _load_or_seed(self) -> None:
         if self.state_path.exists():

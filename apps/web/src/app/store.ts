@@ -32,10 +32,15 @@ interface AppState {
   barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
 
-  // Foto propia, MediaPipe landmarks y slider 60fps
+  // Foto propia, MediaPipe landmarks, diseño buscado y slider 60fps
   userPhotoCanvas: HTMLCanvasElement | null;
   userPhotoDataUrl: string | null;
   inspirationDataUrl: string | null;
+  inspirationTextureCanvas: HTMLCanvasElement | null;
+  inspirationPalette: string[];
+  inspirationTitle: string | null;
+  customColorHex: string | null;
+  hdRenderedCanvas: HTMLCanvasElement | null;
   anchorsByVertical: Partial<Record<VerticalCode, DetectedAnchors>>;
   selectedNailIdx: number;
   splitPct: number;
@@ -60,7 +65,14 @@ interface AppState {
   patchSkin: (p: Partial<AppState['skin']>) => void;
 
   setUserPhoto: (canvas: HTMLCanvasElement | null, dataUrl: string | null) => void;
-  setInspirationDataUrl: (url: string | null) => void;
+  setInspirationDesign: (data: {
+    dataUrl: string | null;
+    textureCanvas?: HTMLCanvasElement | null;
+    palette?: string[];
+    title?: string | null;
+  }) => void;
+  setCustomColorHex: (hex: string | null) => void;
+  setHdRenderedCanvas: (canvas: HTMLCanvasElement | null) => void;
   setAnchorsForVertical: (v: VerticalCode, anchors: DetectedAnchors) => void;
   setSelectedNailIdx: (idx: number) => void;
   setSplitPct: (pct: number) => void;
@@ -139,10 +151,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   userPhotoCanvas: null,
   userPhotoDataUrl: null,
   inspirationDataUrl: null,
+  inspirationTextureCanvas: null,
+  inspirationPalette: [],
+  inspirationTitle: null,
+  customColorHex: null,
+  hdRenderedCanvas: null,
   anchorsByVertical: {},
-  selectedNailIdx: 2,
+  selectedNailIdx: -1,
   splitPct: 18,
-  aiStatusText: 'Modelo interactiva lista · Toca Cámara o Foto para probar en ti',
+  aiStatusText: 'Toca tu foto o busca un diseño para probarlo',
 
   setSlug: (slug) => set({ slug }),
   setBootstrap: (bootstrap) => {
@@ -190,8 +207,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   patchBarber: (p) => set((s) => ({ barber: { ...s.barber, ...p } })),
   patchSkin: (p) => set((s) => ({ skin: { ...s.skin, ...p } })),
 
-  setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) => set({ userPhotoCanvas, userPhotoDataUrl }),
-  setInspirationDataUrl: (inspirationDataUrl) => set({ inspirationDataUrl }),
+  setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) => set({ userPhotoCanvas, userPhotoDataUrl, hdRenderedCanvas: null }),
+  setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null }) =>
+    set({
+      inspirationDataUrl: dataUrl,
+      inspirationTextureCanvas: textureCanvas,
+      inspirationPalette: palette,
+      inspirationTitle: title,
+      hdRenderedCanvas: null,
+    }),
+  setCustomColorHex: (customColorHex) => set({ customColorHex, hdRenderedCanvas: null }),
+  setHdRenderedCanvas: (hdRenderedCanvas) => set({ hdRenderedCanvas }),
   setAnchorsForVertical: (v, anchors) =>
     set((s) => ({ anchorsByVertical: { ...s.anchorsByVertical, [v]: anchors } })),
   setSelectedNailIdx: (selectedNailIdx) => set({ selectedNailIdx }),

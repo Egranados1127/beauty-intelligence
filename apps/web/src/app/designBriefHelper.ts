@@ -10,6 +10,9 @@ interface BriefInput {
   hair: { technique: string; familyId: string; colorId: string; currentLevel: number };
   barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
+  customColorHex?: string | null;
+  inspirationTitle?: string | null;
+  textureImg?: HTMLCanvasElement | null;
 }
 
 export function computeDesignAndVisualParams(input: BriefInput): {
@@ -48,10 +51,10 @@ export function computeDesignAndVisualParams(input: BriefInput): {
     extraMin = (sh?.extra_min || 0) + (ln?.extra_min || 0) + (des?.extra_min || 0);
     extraCop = (sh?.extra_cop || 0) + (ln?.extra_cop || 0) + (des?.extra_cop || 0);
     complex = Boolean(ln?.complex || des?.complex);
-    hex = col.hex;
-    nailColorHex = col.hex;
-    selectedColorName = col.name;
-    name = `${des?.label || 'Clásico'} · ${col.name}`;
+    nailColorHex = input.customColorHex || col.hex;
+    hex = nailColorHex;
+    selectedColorName = input.inspirationTitle || (input.customColorHex ? 'Tono de referencia' : col.name);
+    name = input.inspirationTitle ? `${input.inspirationTitle}` : `${des?.label || 'Clásico'} · ${selectedColorName}`;
     chips = [sh?.label, ln?.label, sys?.label, des?.label, col.name].filter(Boolean);
     morphology = {
       nail_shape: sh?.code,
@@ -145,6 +148,7 @@ export function computeDesignAndVisualParams(input: BriefInput): {
         design: input.nail.design,
         colorHex: nailColorHex,
         colorName: selectedColorName,
+        textureImg: input.textureImg || null,
       },
       brow: {
         arch: input.brow.arch,

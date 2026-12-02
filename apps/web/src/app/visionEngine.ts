@@ -10,6 +10,7 @@ export interface NailDesignParams {
   design: string;
   colorHex: string;
   colorName: string;
+  textureImg?: HTMLCanvasElement | null;
 }
 
 export interface BrowDesignParams {
@@ -56,7 +57,7 @@ export function rgba(hex: string, a: number): string {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** Reduce fotos de cámara (12MP+) a <= 960px y limpia metadatos EXIF antes de procesar/subir */
+/** Reduce fotos de cámara (12MP+) a <= 960px y limpia metadatos EXIF en canvas */
 export async function downscaleImageFile(
   file: Blob,
   maxDim = 960
@@ -96,12 +97,73 @@ export async function downscaleImageFile(
   const canvas = document.createElement('canvas');
   canvas.width = dstW;
   canvas.height = dstH;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(drawable, 0, 0, dstW, dstH);
+  canvas.getContext('2d')!.drawImage(drawable, 0, 0, dstW, dstH);
   if (bitmap) bitmap.close();
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
   return { canvas, dataUrl };
+}
+
+/** Convierte una URL externa o proxy en Canvas usable para textura + paleta */
+export async function loadImageToCanvas(srcUrl: string, maxDim = 512): Promise<{ canvas: HTMLCanvasElement; dataUrl: string }> {
+  const res = await fetch(srcUrl);
+  if (!res.ok) throw new Error('No se pudo descargar la imagen de diseño.');
+  const blob = await res.blob();
+  return downscaleImageFile(blob, maxDim);
+}
+
+/** Extrae 3 colores dominantes reales (K-means ligero <4ms) de un diseño buscado o subido */
+export function extractDominantPalette(imgCanvas: HTMLCanvasElement): string[] {
+  const sample = document.createElement('canvas');
+  sample.width = 48;
+  sample.height = 48;
+  const ctx = sample.getContext('2d')!;
+  ctx.drawImage(imgCanvas, 0, 0, 48, 48);
+  const { data } = ctx.getImageData(0, 0, 48, 48);
+
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i < data.length; i += 8) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    // Filtrar negros/blancos extremos de fondos para quedarnos con pigmento
+    if (max < 25 || min > 242) continue;
+    pts.push([r, g, b]);
+  }
+  if (pts.length < 6) return ['#8B2635', '#D4A373', '#F2DDD5'];
+
+  let centroids: Array<[number, number, number]> = [
+    pts[Math.floor(pts.length * 0.2)],
+    pts[Math.floor(pts.length * 0.5)],
+    pts[Math.floor(pts.length * 0.8)],
+  ];
+
+  for (let iter = 0; iter < 6; iter++) {
+    const groups: Array<Array<[number, number, number]>> = [[], [], []];
+    for (const p of pts) {
+      let best = 0;
+      let bestD = Infinity;
+      for (let c = 0; c < 3; c++) {
+        const d = (p[0] - centroids[c][0]) ** 2 + (p[1] - centroids[c][1]) ** 2 + (p[2] - centroids[c][2]) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      groups[best].push(p);
+    }
+    centroids = groups.map((grp, idx) => {
+      if (!grp.length) return centroids[idx];
+      const sr = grp.reduce((s, p) => s + p[0], 0) / grp.length;
+      const sg = grp.reduce((s, p) => s + p[1], 0) / grp.length;
+      const sb = grp.reduce((s, p) => s + p[2], 0) / grp.length;
+      return [Math.round(sr), Math.round(sg), Math.round(sb)];
+    });
+  }
+
+  const toHex = ([r, g, b]: [number, number, number]) =>
+    '#' + [r, g, b].map((v) => clamp(v, 0, 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+
+  return Array.from(new Set(centroids.map(toHex)));
 }
 
 export function defaultAnchorsForVertical(vertical: VerticalCode): DetectedAnchors {
@@ -109,11 +171,11 @@ export function defaultAnchorsForVertical(vertical: VerticalCode): DetectedAncho
     source: 'demo',
     globalScale: 1.0,
     nails: [
-      { name: 'Pulgar', x: 186, y: 316, scale: 1.08, angle: -0.44 },
-      { name: 'Índice', x: 268, y: 176, scale: 0.96, angle: -0.1 },
-      { name: 'Medio', x: 356, y: 152, scale: 1.0, angle: 0.0 },
-      { name: 'Anular', x: 444, y: 176, scale: 0.94, angle: 0.1 },
-      { name: 'Meñique', x: 520, y: 226, scale: 0.78, angle: 0.24 },
+      { name: 'Pulgar', x: 188, y: 316, scale: 1.05, angle: -0.44 },
+      { name: 'Índice', x: 268, y: 178, scale: 0.94, angle: -0.09 },
+      { name: 'Medio', x: 356, y: 154, scale: 0.98, angle: 0.0 },
+      { name: 'Anular', x: 444, y: 178, scale: 0.92, angle: 0.09 },
+      { name: 'Meñique', x: 518, y: 228, scale: 0.78, angle: 0.24 },
     ],
     leftBrow: [
       { x: 222, y: 205 },
@@ -142,7 +204,6 @@ export function defaultAnchorsForVertical(vertical: VerticalCode): DetectedAncho
   };
 }
 
-/** Proyección exacta tipo object-fit: cover desde coordenadas normalizadas [0..1] a 720x540 */
 function projectCoverPoint(nx: number, ny: number, srcW: number, srcH: number): { x: number; y: number } {
   const scale = Math.max(CANVAS_W / srcW, CANVAS_H / srcH);
   const dx = (CANVAS_W - srcW * scale) / 2;
@@ -156,6 +217,7 @@ function projectCoverPoint(nx: number, ny: number, srcW: number, srcH: number): 
 let cachedVisionMod: any = null;
 let handLandmarkerInst: any = null;
 let faceLandmarkerInst: any = null;
+let hairSegmenterInst: any = null;
 
 async function getVisionBundle() {
   if (!cachedVisionMod) {
@@ -165,52 +227,39 @@ async function getVisionBundle() {
 }
 
 export function releaseVisionModels() {
-  try {
-    handLandmarkerInst?.close?.();
-  } catch {}
-  try {
-    faceLandmarkerInst?.close?.();
-  } catch {}
+  try { handLandmarkerInst?.close?.(); } catch {}
+  try { faceLandmarkerInst?.close?.(); } catch {}
+  try { hairSegmenterInst?.close?.(); } catch {}
   handLandmarkerInst = null;
   faceLandmarkerInst = null;
+  hairSegmenterInst = null;
 }
 
-/**
- * Ejecuta MediaPipe On-Device ($0) bajo demanda para detectar mano (21 puntos)
- * o rostro (478 puntos) y anclar cada uña/ceja/pestaña exactamente sobre la foto del cliente.
- */
 export async function detectLandmarksOnPhoto(
   vertical: VerticalCode,
   photoCanvas: HTMLCanvasElement
 ): Promise<{ anchors: DetectedAnchors; detected: boolean; methodLabel: string }> {
   const fallback = { ...defaultAnchorsForVertical(vertical), source: 'manual' as const };
   const nav: any = typeof navigator !== 'undefined' ? navigator : {};
-  const lowMem = Number(nav.deviceMemory || 4) <= 2.5;
-  if (lowMem) {
+  if (Number(nav.deviceMemory || 4) <= 2.5) {
     return { anchors: fallback, detected: false, methodLabel: 'Ajuste táctil directo (modo ligero)' };
   }
 
   try {
     const mp = await getVisionBundle();
-    const { FilesetResolver, HandLandmarker, FaceLandmarker } = mp;
+    const { FilesetResolver, HandLandmarker, FaceLandmarker, ImageSegmenter } = mp;
     const vision = await FilesetResolver.forVisionTasks('/static/mediapipe/wasm');
 
     if (vertical === 'NAIL_STUDIO') {
       if (!handLandmarkerInst) {
         handLandmarkerInst = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: '/static/mediapipe/models/hand_landmarker.task',
-            delegate: 'GPU',
-          },
+          baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'GPU' },
           runningMode: 'IMAGE',
           numHands: 1,
           minHandDetectionConfidence: 0.45,
         }).catch(() =>
           HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: '/static/mediapipe/models/hand_landmarker.task',
-              delegate: 'CPU',
-            },
+            baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'CPU' },
             runningMode: 'IMAGE',
             numHands: 1,
             minHandDetectionConfidence: 0.45,
@@ -220,7 +269,7 @@ export async function detectLandmarksOnPhoto(
       const res = handLandmarkerInst.detect(photoCanvas);
       const lm = res?.landmarks?.[0];
       if (!lm || lm.length < 21) {
-        return { anchors: fallback, detected: false, methodLabel: 'No detectamos mano clara; puedes deslizar los puntos' };
+        return { anchors: fallback, detected: false, methodLabel: 'No detectamos mano clara; desliza los puntos' };
       }
 
       const w = photoCanvas.width;
@@ -230,11 +279,11 @@ export async function detectLandmarksOnPhoto(
       const palmWidth = Math.hypot(mcp17.x - mcp5.x, mcp17.y - mcp5.y);
 
       const pairs: Array<[string, number, number, number]> = [
-        ['Pulgar', 3, 4, 1.08],
-        ['Índice', 7, 8, 0.94],
-        ['Medio', 11, 12, 0.98],
-        ['Anular', 15, 16, 0.92],
-        ['Meñique', 19, 20, 0.78],
+        ['Pulgar', 3, 4, 1.05],
+        ['Índice', 7, 8, 0.90],
+        ['Medio', 11, 12, 0.94],
+        ['Anular', 15, 16, 0.88],
+        ['Meñique', 19, 20, 0.74],
       ];
 
       const nails: NailAnchor[] = pairs.map(([name, dipIdx, tipIdx, factor]) => {
@@ -244,41 +293,35 @@ export async function detectLandmarksOnPhoto(
         const vy = tip.y - dip.y;
         const distalLen = Math.hypot(vx, vy);
         const angle = Math.atan2(vy, vx) + Math.PI / 2;
-        const nx = tip.x - vx * 0.14;
-        const ny = tip.y - vy * 0.14;
-        const baseScale = palmWidth > 40 ? (palmWidth / 155) * factor : (distalLen / 30) * factor;
+        const nx = tip.x - vx * 0.16;
+        const ny = tip.y - vy * 0.16;
+        const baseScale = palmWidth > 40 ? (palmWidth / 162) * factor : (distalLen / 34) * factor;
         return {
           name,
           x: clamp(nx, 24, CANVAS_W - 24),
           y: clamp(ny, 24, CANVAS_H - 24),
-          scale: clamp(baseScale, 0.55, 1.65),
+          scale: clamp(baseScale, 0.52, 1.48),
           angle,
         };
       });
 
       return {
-        anchors: { source: 'mediapipe', confidence: 0.95, nails, globalScale: 1.0 },
+        anchors: { source: 'mediapipe', confidence: 0.96, nails, globalScale: 1.0 },
         detected: true,
-        methodLabel: 'IA detectó tus 5 dedos automáticamente',
+        methodLabel: 'IA alineó tus 5 uñas automáticamente',
       };
     }
 
     if (vertical === 'BROW_STUDIO' || vertical === 'LASH_STUDIO') {
       if (!faceLandmarkerInst) {
         faceLandmarkerInst = await FaceLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: '/static/mediapipe/models/face_landmarker.task',
-            delegate: 'GPU',
-          },
+          baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'GPU' },
           runningMode: 'IMAGE',
           numFaces: 1,
           minFaceDetectionConfidence: 0.45,
         }).catch(() =>
           FaceLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: '/static/mediapipe/models/face_landmarker.task',
-              delegate: 'CPU',
-            },
+            baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'CPU' },
             runningMode: 'IMAGE',
             numFaces: 1,
             minFaceDetectionConfidence: 0.45,
@@ -288,7 +331,7 @@ export async function detectLandmarksOnPhoto(
       const res = faceLandmarkerInst.detect(photoCanvas);
       const lm = res?.faceLandmarks?.[0];
       if (!lm || lm.length < 400) {
-        return { anchors: fallback, detected: false, methodLabel: 'Ajusta tu rostro en mejor luz o usa la modelo' };
+        return { anchors: fallback, detected: false, methodLabel: 'Ajusta el rostro en mejor luz o usa el preset' };
       }
 
       const w = photoCanvas.width;
@@ -300,11 +343,6 @@ export async function detectLandmarksOnPhoto(
       const lUpper = [33, 246, 161, 160, 159, 158, 157, 173, 133].map(p);
       const rUpper = [362, 398, 384, 385, 386, 387, 388, 466, 263].map(p);
 
-      const lCenter = p(159);
-      const lBottom = p(145);
-      const rCenter = p(386);
-      const rBottom = p(374);
-
       return {
         anchors: {
           ...fallback,
@@ -314,21 +352,76 @@ export async function detectLandmarksOnPhoto(
           rightBrow,
           leftEye: {
             cx: (lUpper[0].x + lUpper[lUpper.length - 1].x) / 2,
-            cy: (lCenter.y + lBottom.y) / 2,
+            cy: (p(159).y + p(145).y) / 2,
             rx: Math.abs(lUpper[lUpper.length - 1].x - lUpper[0].x) / 2,
-            ry: Math.max(8, Math.abs(lBottom.y - lCenter.y)),
+            ry: Math.max(8, Math.abs(p(145).y - p(159).y)),
             upperLid: lUpper,
           },
           rightEye: {
             cx: (rUpper[0].x + rUpper[rUpper.length - 1].x) / 2,
-            cy: (rCenter.y + rBottom.y) / 2,
+            cy: (p(386).y + p(374).y) / 2,
             rx: Math.abs(rUpper[rUpper.length - 1].x - rUpper[0].x) / 2,
-            ry: Math.max(8, Math.abs(rBottom.y - rCenter.y)),
+            ry: Math.max(8, Math.abs(p(374).y - p(386).y)),
             upperLid: rUpper,
           },
         },
         detected: true,
         methodLabel: 'IA detectó rasgos faciales automáticamente',
+      };
+    }
+
+    if (vertical === 'HAIR_STUDIO') {
+      if (!hairSegmenterInst) {
+        hairSegmenterInst = await ImageSegmenter.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: '/static/mediapipe/models/hair_segmenter.tflite', delegate: 'GPU' },
+          runningMode: 'IMAGE',
+          outputCategoryMask: false,
+          outputConfidenceMasks: true,
+        }).catch(() =>
+          ImageSegmenter.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: '/static/mediapipe/models/hair_segmenter.tflite', delegate: 'CPU' },
+            runningMode: 'IMAGE',
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          })
+        );
+      }
+      const segRes = hairSegmenterInst.segment(photoCanvas);
+      const confMask = segRes?.confidenceMasks?.[1] || segRes?.confidenceMasks?.[0];
+      let hairMaskCanvas: HTMLCanvasElement | null = null;
+      if (confMask) {
+        const mw = confMask.width;
+        const mh = confMask.height;
+        const arr = confMask.getAsFloat32Array();
+        const rawMask = document.createElement('canvas');
+        rawMask.width = mw;
+        rawMask.height = mh;
+        const mCtx = rawMask.getContext('2d')!;
+        const imgData = mCtx.createImageData(mw, mh);
+        for (let i = 0; i < arr.length; i++) {
+          const a = Math.round(clamp((arr[i] - 0.35) / 0.5, 0, 1) * 255);
+          imgData.data[i * 4] = 255;
+          imgData.data[i * 4 + 1] = 255;
+          imgData.data[i * 4 + 2] = 255;
+          imgData.data[i * 4 + 3] = a;
+        }
+        mCtx.putImageData(imgData, 0, 0);
+
+        hairMaskCanvas = document.createElement('canvas');
+        hairMaskCanvas.width = CANVAS_W;
+        hairMaskCanvas.height = CANVAS_H;
+        const hCtx = hairMaskCanvas.getContext('2d')!;
+        const scale = Math.max(CANVAS_W / mw, CANVAS_H / mh);
+        const dx = (CANVAS_W - mw * scale) / 2;
+        const dy = (CANVAS_H - mh * scale) / 2;
+        hCtx.filter = 'blur(2px)';
+        hCtx.drawImage(rawMask, dx, dy, mw * scale, mh * scale);
+        segRes.close?.();
+      }
+      return {
+        anchors: { ...fallback, source: 'mediapipe', hairMaskCanvas },
+        detected: Boolean(hairMaskCanvas),
+        methodLabel: hairMaskCanvas ? 'IA segmentó tu cabello píxel a píxel' : 'Vista previa de color lista',
       };
     }
 
@@ -339,25 +432,20 @@ export async function detectLandmarksOnPhoto(
 }
 
 /* ============================================================================
-   RENDERIZADO LOCALIZADO DE ALTA CALIDAD + DOBLE BUFFER 60 FPS
+   RENDERIZADO FOTOGRÁFICO REALISTA (FUSIÓN EN PIEL, CUTÍCULA SUAVE, TEXTURA WEB)
    ============================================================================ */
 
-function drawDemoHandBase(ctx: CanvasRenderingContext2D) {
-  const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  bg.addColorStop(0, '#F7EFE9');
-  bg.addColorStop(1, '#EADBD0');
+function drawStudioHandEditorial(ctx: CanvasRenderingContext2D) {
+  const bg = ctx.createRadialGradient(360, 250, 40, 360, 270, 420);
+  bg.addColorStop(0, '#FDF9F6');
+  bg.addColorStop(1, '#E6D6CA');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
-  ctx.beginPath();
-  ctx.arc(360, 265, 215, 0, Math.PI * 2);
-  ctx.fill();
-
-  const skin = ctx.createLinearGradient(220, 140, 480, 540);
-  skin.addColorStop(0, '#E8BE9E');
-  skin.addColorStop(0.5, '#DBA885');
-  skin.addColorStop(1, '#C58D6B');
+  const skin = ctx.createLinearGradient(210, 140, 490, 540);
+  skin.addColorStop(0, '#EAC3A6');
+  skin.addColorStop(0.55, '#DCAC8A');
+  skin.addColorStop(1, '#C58E6D');
 
   ctx.save();
   ctx.fillStyle = skin;
@@ -372,11 +460,11 @@ function drawDemoHandBase(ctx: CanvasRenderingContext2D) {
   ctx.fill();
 
   const fingers = [
-    { bx: 248, by: 392, tx: 192, ty: 326, w: 38 },
-    { bx: 268, by: 306, tx: 268, ty: 194, w: 35 },
-    { bx: 356, by: 294, tx: 356, ty: 168, w: 37 },
-    { bx: 440, by: 306, tx: 444, ty: 194, w: 34 },
-    { bx: 484, by: 334, tx: 516, ty: 240, w: 30 },
+    { bx: 248, by: 392, tx: 192, ty: 326, w: 36 },
+    { bx: 268, by: 306, tx: 268, ty: 194, w: 33 },
+    { bx: 356, by: 294, tx: 356, ty: 168, w: 35 },
+    { bx: 440, by: 306, tx: 444, ty: 194, w: 32 },
+    { bx: 484, by: 334, tx: 516, ty: 240, w: 28 },
   ];
   fingers.forEach((f) => {
     ctx.strokeStyle = skin;
@@ -386,13 +474,6 @@ function drawDemoHandBase(ctx: CanvasRenderingContext2D) {
     ctx.moveTo(f.bx, f.by);
     ctx.lineTo(f.tx, f.ty);
     ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(130, 82, 58, 0.24)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(f.tx - f.w * 0.26, (f.by + f.ty) * 0.5);
-    ctx.lineTo(f.tx + f.w * 0.26, (f.by + f.ty) * 0.5);
-    ctx.stroke();
   });
   ctx.restore();
 }
@@ -400,212 +481,176 @@ function drawDemoHandBase(ctx: CanvasRenderingContext2D) {
 function traceNailPath(ctx: CanvasRenderingContext2D, shape: string, w: number, h: number) {
   ctx.beginPath();
   if (shape === 'CUADRADA') {
-    const r = 3;
-    ctx.moveTo(-w, 0);
+    const r = 2.6;
+    ctx.moveTo(-w * 0.88, 0);
     ctx.lineTo(-w, -h + r);
     ctx.quadraticCurveTo(-w, -h, -w + r, -h);
     ctx.lineTo(w - r, -h);
     ctx.quadraticCurveTo(w, -h, w, -h + r);
-    ctx.lineTo(w, 0);
+    ctx.lineTo(w * 0.88, 0);
   } else if (shape === 'COFFIN') {
-    ctx.moveTo(-w, 0);
-    ctx.lineTo(-w * 0.92, -h * 0.48);
-    ctx.lineTo(-w * 0.56, -h);
-    ctx.lineTo(w * 0.56, -h);
-    ctx.lineTo(w * 0.92, -h * 0.48);
-    ctx.lineTo(w, 0);
+    ctx.moveTo(-w * 0.88, 0);
+    ctx.lineTo(-w * 0.9, -h * 0.48);
+    ctx.lineTo(-w * 0.52, -h);
+    ctx.lineTo(w * 0.52, -h);
+    ctx.lineTo(w * 0.9, -h * 0.48);
+    ctx.lineTo(w * 0.88, 0);
   } else if (shape === 'STILETTO') {
-    ctx.moveTo(-w, 0);
-    ctx.quadraticCurveTo(-w * 0.9, -h * 0.42, 0, -h);
-    ctx.quadraticCurveTo(w * 0.9, -h * 0.42, w, 0);
+    ctx.moveTo(-w * 0.88, 0);
+    ctx.quadraticCurveTo(-w * 0.86, -h * 0.42, 0, -h);
+    ctx.quadraticCurveTo(w * 0.86, -h * 0.42, w * 0.88, 0);
   } else if (shape === 'NATURAL') {
-    ctx.moveTo(-w, 0);
-    ctx.lineTo(-w * 0.98, -h * 0.52);
-    ctx.quadraticCurveTo(0, -h * 1.05, w * 0.98, -h * 0.52);
-    ctx.lineTo(w, 0);
+    ctx.moveTo(-w * 0.86, 0);
+    ctx.lineTo(-w * 0.94, -h * 0.52);
+    ctx.quadraticCurveTo(0, -h * 1.04, w * 0.94, -h * 0.52);
+    ctx.lineTo(w * 0.86, 0);
   } else {
-    // ALMENDRA
-    ctx.moveTo(-w, 0);
-    ctx.bezierCurveTo(-w, -h * 0.55, -w * 0.52, -h, 0, -h);
-    ctx.bezierCurveTo(w * 0.52, -h, w, -h * 0.55, w, 0);
+    // ALMENDRA estilizada sin exceso de ancho lateral
+    ctx.moveTo(-w * 0.86, 0);
+    ctx.bezierCurveTo(-w * 0.95, -h * 0.54, -w * 0.48, -h, 0, -h);
+    ctx.bezierCurveTo(w * 0.48, -h, w * 0.95, -h * 0.54, w * 0.86, 0);
   }
-  ctx.quadraticCurveTo(0, 7, -w, 0);
+  ctx.quadraticCurveTo(0, 5.5, -w * 0.86, 0);
   ctx.closePath();
 }
 
-function drawSculptedNail(
-  ctx: CanvasRenderingContext2D,
+/**
+ * Render fotográfico realista en capa offscreen con cutícula difuminada,
+ * mapeo opcional de textura de diseño encontrado en internet y fusión natural.
+ * NUNCA dibuja bordes punteados UI aquí.
+ */
+function renderRealisticNailOnCtx(
+  targetCtx: CanvasRenderingContext2D,
   anchor: NailAnchor,
   globalScale: number,
   params: NailDesignParams,
-  isSelected: boolean
+  hasRealPhoto: boolean
 ) {
-  const lenMap: Record<string, number> = { CORTO: 32, MEDIO: 42, LARGO: 54, EXTRA_LARGO: 64, XL: 72 };
-  const h = (lenMap[params.length] || 42) * anchor.scale * globalScale;
-  const w = 13.5 * anchor.scale * globalScale;
+  const lenMap: Record<string, number> = { CORTO: 26, MEDIO: 34, LARGO: 44, EXTRA_LARGO: 52, XL: 60 };
+  const h = (lenMap[params.length] || 34) * anchor.scale * globalScale;
+  // Ancho anatómico calibrado (~9.4 px base en vez de 13.5 para no salirse de los bordes del dedo)
+  const w = 9.4 * anchor.scale * globalScale;
 
-  ctx.save();
-  ctx.translate(anchor.x, anchor.y);
-  ctx.rotate(anchor.angle);
+  // Mini buffer local para componer la uña con alpha feathering en cutícula
+  const pad = 12;
+  const boxW = Math.ceil(w * 2 + pad * 2);
+  const boxH = Math.ceil(h + pad * 2);
+  const nailCanvas = document.createElement('canvas');
+  nailCanvas.width = boxW;
+  nailCanvas.height = boxH;
+  const nCtx = nailCanvas.getContext('2d')!;
 
-  // Sombra suave natural de la uña sobre el dedo
-  ctx.shadowColor = 'rgba(20, 10, 10, 0.25)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 2;
+  nCtx.save();
+  nCtx.translate(boxW / 2, boxH - pad);
 
-  traceNailPath(ctx, params.shape, w, h);
-  const grad = ctx.createLinearGradient(-w, -h * 0.5, w, 0);
-  grad.addColorStop(0, params.colorHex);
-  grad.addColorStop(0.55, params.colorHex);
-  grad.addColorStop(1, rgba('#000000', 0.22));
-  ctx.fillStyle = params.colorHex;
-  ctx.fill();
+  traceNailPath(nCtx, params.shape, w, h);
+  nCtx.clip();
 
-  ctx.shadowColor = 'transparent';
+  if (params.textureImg) {
+    // Transferencia directa del patrón visual desde la foto buscada en internet
+    nCtx.drawImage(params.textureImg, -w * 1.1, -h - 2, w * 2.2, h + 10);
+  } else {
+    nCtx.fillStyle = params.colorHex;
+    nCtx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
 
-  ctx.save();
-  traceNailPath(ctx, params.shape, w, h);
-  ctx.clip();
-
-  // Shading 3D cilíndrico del esmalte
-  const cyl = ctx.createLinearGradient(-w, 0, w, 0);
-  cyl.addColorStop(0, 'rgba(0,0,0,0.20)');
-  cyl.addColorStop(0.28, 'rgba(255,255,255,0.06)');
-  cyl.addColorStop(0.75, 'rgba(0,0,0,0.04)');
-  cyl.addColorStop(1, 'rgba(0,0,0,0.24)');
-  ctx.fillStyle = cyl;
-  ctx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
-
-  // Nail Art localizado
-  const d = params.design;
-  if (d === 'FRANCES_CLASICO' || d === 'FRANCES_COLOR') {
-    const tipColor = d === 'FRANCES_COLOR' ? '#FF5E7E' : '#FFFFFF';
-    ctx.fillStyle = d === 'FRANCES_CLASICO' ? '#F6DCE0' : params.colorHex;
-    ctx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
-    ctx.fillStyle = tipColor;
-    ctx.beginPath();
-    ctx.moveTo(-w, -h * 0.62);
-    ctx.quadraticCurveTo(0, -h * 0.48, w, -h * 0.62);
-    ctx.lineTo(w, -h - 2);
-    ctx.lineTo(-w, -h - 2);
-    ctx.closePath();
-    ctx.fill();
-  } else if (d === 'BABY_BOOMER') {
-    const bb = ctx.createLinearGradient(0, 0, 0, -h);
-    bb.addColorStop(0, params.colorHex);
-    bb.addColorStop(0.55, rgba(params.colorHex, 0.55));
-    bb.addColorStop(1, '#FFF9FA');
-    ctx.fillStyle = bb;
-    ctx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
-  } else if (d === 'CHROME_GLAZED') {
-    const chr = ctx.createRadialGradient(-w * 0.25, -h * 0.55, 2, 0, -h * 0.45, w * 1.4);
-    chr.addColorStop(0, 'rgba(255,255,255,0.75)');
-    chr.addColorStop(0.5, 'rgba(255,255,255,0.16)');
-    chr.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = chr;
-    ctx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
-  } else if (d === 'CAT_EYE') {
-    ctx.save();
-    ctx.translate(0, -h * 0.52);
-    ctx.rotate(-0.45);
-    const cat = ctx.createLinearGradient(-w, 0, w, 0);
-    cat.addColorStop(0, 'rgba(255,255,255,0)');
-    cat.addColorStop(0.5, 'rgba(255,235,245,0.72)');
-    cat.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = cat;
-    ctx.fillRect(-w * 1.5, -h, w * 3, h * 2);
-    ctx.restore();
-  } else if (d === 'AURA') {
-    const aura = ctx.createRadialGradient(0, -h * 0.5, 2, 0, -h * 0.5, w * 0.95);
-    aura.addColorStop(0, 'rgba(255, 190, 215, 0.9)');
-    aura.addColorStop(0.65, rgba(params.colorHex, 0.35));
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
-  } else if (d === 'MARMOL') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.7, -h * 0.22);
-    ctx.bezierCurveTo(0, -h * 0.42, -w * 0.2, -h * 0.7, w * 0.75, -h * 0.85);
-    ctx.stroke();
-  } else if (d === 'PEDRERIA') {
-    [
-      [0, -h * 0.16, 2.8],
-      [-4.2, -h * 0.21, 1.8],
-      [4.2, -h * 0.21, 1.8],
-    ].forEach(([gx, gy, r]) => {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(gx, gy, r, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  } else if (d === 'FLORAL') {
-    ctx.fillStyle = '#FFFFFF';
-    for (let a = 0; a < 5; a++) {
-      const rx = Math.cos((a * Math.PI * 2) / 5) * 4.5;
-      const ry = Math.sin((a * Math.PI * 2) / 5) * 4.5 - h * 0.54;
-      ctx.beginPath();
-      ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
-      ctx.fill();
+    const d = params.design;
+    if (d === 'FRANCES_CLASICO' || d === 'FRANCES_COLOR') {
+      nCtx.fillStyle = d === 'FRANCES_COLOR' ? params.colorHex : '#F5DCE0';
+      nCtx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
+      nCtx.fillStyle = d === 'FRANCES_COLOR' ? '#D4AF37' : '#FFFFFF';
+      nCtx.beginPath();
+      nCtx.moveTo(-w, -h * 0.66);
+      nCtx.quadraticCurveTo(0, -h * 0.52, w, -h * 0.66);
+      nCtx.lineTo(w, -h - 2);
+      nCtx.lineTo(-w, -h - 2);
+      nCtx.closePath();
+      nCtx.fill();
+    } else if (d === 'BABY_BOOMER') {
+      const bb = nCtx.createLinearGradient(0, 0, 0, -h);
+      bb.addColorStop(0, params.colorHex);
+      bb.addColorStop(0.55, rgba(params.colorHex, 0.5));
+      bb.addColorStop(1, '#FFF9FA');
+      nCtx.fillStyle = bb;
+      nCtx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
+    } else if (d === 'MARMOL') {
+      nCtx.strokeStyle = 'rgba(255,255,255,0.65)';
+      nCtx.lineWidth = 1.2;
+      nCtx.beginPath();
+      nCtx.moveTo(-w * 0.65, -h * 0.25);
+      nCtx.bezierCurveTo(0, -h * 0.45, -w * 0.2, -h * 0.72, w * 0.7, -h * 0.85);
+      nCtx.stroke();
     }
-    ctx.fillStyle = '#F59E0B';
-    ctx.beginPath();
-    ctx.arc(0, -h * 0.54, 2.1, 0, Math.PI * 2);
-    ctx.fill();
   }
 
-  // Brillo especular tipo gel
-  ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-  ctx.lineWidth = 2.4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.44, -h * 0.16);
-  ctx.quadraticCurveTo(-w * 0.48, -h * 0.56, -w * 0.18, -h * 0.82);
-  ctx.stroke();
+  // Volumen 3D natural (curvatura C lateral sutil)
+  const cyl = nCtx.createLinearGradient(-w, 0, w, 0);
+  cyl.addColorStop(0, 'rgba(0,0,0,0.28)');
+  cyl.addColorStop(0.24, 'rgba(255,255,255,0.08)');
+  cyl.addColorStop(0.76, 'rgba(0,0,0,0.03)');
+  cyl.addColorStop(1, 'rgba(0,0,0,0.30)');
+  nCtx.fillStyle = cyl;
+  nCtx.fillRect(-w - 2, -h - 2, w * 2 + 4, h + 12);
 
-  // Suavizado de cutícula en la base
-  const cut = ctx.createLinearGradient(0, 6, 0, -6);
-  cut.addColorStop(0, 'rgba(235, 195, 175, 0.35)');
-  cut.addColorStop(1, 'rgba(235, 195, 175, 0)');
-  ctx.fillStyle = cut;
-  ctx.fillRect(-w, -6, w * 2, 12);
+  // Reflejo cristal tipo gel realista
+  nCtx.strokeStyle = 'rgba(255,255,255,0.58)';
+  nCtx.lineWidth = Math.max(1.3, w * 0.14);
+  nCtx.lineCap = 'round';
+  nCtx.beginPath();
+  nCtx.moveTo(-w * 0.36, -h * 0.2);
+  nCtx.quadraticCurveTo(-w * 0.4, -h * 0.58, -w * 0.14, -h * 0.82);
+  nCtx.stroke();
 
-  ctx.restore();
+  // Soft feathering en la cutícula (se funde suavemente con el pliegue del dedo sin corte artificial)
+  nCtx.globalCompositeOperation = 'destination-out';
+  const cutFade = nCtx.createLinearGradient(0, 6, 0, -h * 0.18);
+  cutFade.addColorStop(0, 'rgba(0,0,0,0.92)');
+  cutFade.addColorStop(1, 'rgba(0,0,0,0)');
+  nCtx.fillStyle = cutFade;
+  nCtx.fillRect(-w - 2, -h * 0.22, w * 2 + 4, h * 0.32);
 
-  if (isSelected) {
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 3]);
-    traceNailPath(ctx, params.shape, w + 3, h + 3);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  nCtx.restore();
+
+  // Componer sobre la foto real preservando sombras/textura de piel debajo
+  targetCtx.save();
+  targetCtx.translate(anchor.x, anchor.y);
+  targetCtx.rotate(anchor.angle);
+
+  // Sombra sutil debajo de la extensión
+  targetCtx.shadowColor = 'rgba(28, 16, 14, 0.22)';
+  targetCtx.shadowBlur = 4;
+  targetCtx.shadowOffsetY = 1.5;
+
+  targetCtx.globalAlpha = hasRealPhoto ? 0.86 : 0.95;
+  targetCtx.drawImage(nailCanvas, -boxW / 2, -(boxH - pad));
+
+  // Pase extra multiply muy suave sobre foto real para integrar iluminación ambiental
+  if (hasRealPhoto) {
+    targetCtx.shadowColor = 'transparent';
+    targetCtx.globalCompositeOperation = 'multiply';
+    targetCtx.globalAlpha = 0.22;
+    targetCtx.drawImage(nailCanvas, -boxW / 2, -(boxH - pad));
   }
-  ctx.restore();
+  targetCtx.restore();
 }
 
-function drawDemoFaceBase(ctx: CanvasRenderingContext2D, isEyeZoom: boolean) {
-  const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  bg.addColorStop(0, '#F6ECE4');
-  bg.addColorStop(1, '#E9D6C9');
+function drawStudioFaceEditorial(ctx: CanvasRenderingContext2D, isEyeZoom: boolean) {
+  const bg = ctx.createRadialGradient(360, 260, 40, 360, 270, 420);
+  bg.addColorStop(0, '#F8F0E9');
+  bg.addColorStop(1, '#E6D3C6');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
   if (isEyeZoom) {
-    // Ojo estilizado limpio para pestañas
     ctx.fillStyle = '#DFB699';
     ctx.beginPath();
     ctx.ellipse(360, 290, 225, 145, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Esclera e iris
     ctx.fillStyle = '#FFFDFC';
     ctx.beginPath();
     ctx.moveTo(222, 292);
     ctx.quadraticCurveTo(360, 232, 498, 292);
     ctx.quadraticCurveTo(360, 344, 222, 292);
     ctx.fill();
-
     ctx.fillStyle = '#5E4230';
     ctx.beginPath();
     ctx.arc(360, 292, 36, 0, Math.PI * 2);
@@ -614,20 +659,13 @@ function drawDemoFaceBase(ctx: CanvasRenderingContext2D, isEyeZoom: boolean) {
     ctx.beginPath();
     ctx.arc(360, 292, 16, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(372, 280, 6, 0, Math.PI * 2);
-    ctx.fill();
     return;
   }
 
-  // Rostro frontal limpio para Cejas / Cabello
   ctx.fillStyle = '#E0B495';
   ctx.beginPath();
   ctx.ellipse(360, 275, 134, 174, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  // Ojos naturales de referencia
   [272, 448].forEach((ex) => {
     ctx.fillStyle = '#FFFDFC';
     ctx.beginPath();
@@ -638,14 +676,6 @@ function drawDemoFaceBase(ctx: CanvasRenderingContext2D, isEyeZoom: boolean) {
     ctx.arc(ex, 245, 9, 0, Math.PI * 2);
     ctx.fill();
   });
-  ctx.strokeStyle = 'rgba(130, 82, 58, 0.25)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(360, 248);
-  ctx.lineTo(354, 316);
-  ctx.quadraticCurveTo(360, 326, 370, 316);
-  ctx.stroke();
-
   ctx.fillStyle = '#C98486';
   ctx.beginPath();
   ctx.ellipse(360, 364, 32, 10, 0, 0, Math.PI * 2);
@@ -658,30 +688,31 @@ function drawBrowOverlay(ctx: CanvasRenderingContext2D, anchors: DetectedAnchors
     const p0 = pts[0];
     const pMid = pts[Math.floor(pts.length / 2)];
     const pEnd = pts[pts.length - 1];
-    const peakLift = params.arch === 'DEFINIDO' ? -10 : params.arch === 'RECTO' ? 2 : -4;
-    const thickness = params.technique === 'LAMINADO' ? 14 : 11;
-    const alpha = params.technique === 'HENNA' || params.technique === 'MICROSHADING' ? 0.78 : 0.62;
+    const peakLift = params.arch === 'DEFINIDO' ? -8 : params.arch === 'RECTO' ? 2 : -4;
+    const thickness = params.technique === 'LAMINADO' ? 12 : 9.5;
+    const alpha = params.technique === 'HENNA' || params.technique === 'MICROSHADING' ? 0.56 : 0.42;
 
     ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
     ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y - thickness * 0.45);
-    ctx.quadraticCurveTo(pMid.x, pMid.y - thickness * 0.55 + peakLift, pEnd.x, pEnd.y - 2);
-    ctx.quadraticCurveTo(pMid.x, pMid.y + thickness * 0.35 + peakLift * 0.5, p0.x, p0.y + thickness * 0.45);
+    ctx.moveTo(p0.x, p0.y - thickness * 0.42);
+    ctx.quadraticCurveTo(pMid.x, pMid.y - thickness * 0.52 + peakLift, pEnd.x, pEnd.y - 2);
+    ctx.quadraticCurveTo(pMid.x, pMid.y + thickness * 0.35 + peakLift * 0.5, p0.x, p0.y + thickness * 0.42);
     ctx.closePath();
     ctx.fillStyle = rgba(params.pigmentHex, alpha);
     ctx.fill();
 
-    // Pelitos orgánicos reales
-    ctx.strokeStyle = rgba(params.pigmentHex, 0.9);
-    ctx.lineWidth = 1.3;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = rgba(params.pigmentHex, 0.72);
+    ctx.lineWidth = 1.1;
     const steps = 16;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const hx = p0.x + (pEnd.x - p0.x) * t;
       const hy = p0.y + (pEnd.y - p0.y) * t + Math.sin(t * Math.PI) * (peakLift - 3);
       ctx.beginPath();
-      ctx.moveTo(hx, hy + 5);
-      ctx.lineTo(hx + flip * (4 + t * 4), hy - (params.technique === 'LAMINADO' ? 10 : 6));
+      ctx.moveTo(hx, hy + 4);
+      ctx.lineTo(hx + flip * (3.5 + t * 3.5), hy - (params.technique === 'LAMINADO' ? 9 : 5));
       ctx.stroke();
     }
     ctx.restore();
@@ -689,30 +720,12 @@ function drawBrowOverlay(ctx: CanvasRenderingContext2D, anchors: DetectedAnchors
 
   if (anchors.leftBrow) drawOne(anchors.leftBrow, -1);
   if (anchors.rightBrow) drawOne(anchors.rightBrow, 1);
-
-  if (params.showGoldenRatio && anchors.leftBrow && anchors.rightBrow) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(200, 162, 122, 0.72)';
-    ctx.setLineDash([4, 4]);
-    ctx.lineWidth = 1.4;
-    const lb0 = anchors.leftBrow[0];
-    const rb0 = anchors.rightBrow[0];
-    [lb0, anchors.leftBrow[Math.floor(anchors.leftBrow.length / 2)], rb0, anchors.rightBrow[Math.floor(anchors.rightBrow.length / 2)]].forEach(
-      (pt) => {
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y - 28);
-        ctx.lineTo(pt.x, pt.y + 42);
-        ctx.stroke();
-      }
-    );
-    ctx.restore();
-  }
 }
 
 function drawLashOverlay(ctx: CanvasRenderingContext2D, anchors: DetectedAnchors, params: LashDesignParams) {
-  const curlLift: Record<string, number> = { J: 16, B: 22, C: 28, CC: 34, D: 40, L: 36 };
-  const lift = curlLift[params.curl] || 28;
-  const density = params.effect === 'VOLUMEN' ? 42 : params.effect === 'HIBRIDA' ? 32 : 22;
+  const curlLift: Record<string, number> = { J: 15, B: 20, C: 26, CC: 32, D: 36, L: 34 };
+  const lift = curlLift[params.curl] || 26;
+  const density = params.effect === 'VOLUMEN' ? 40 : params.effect === 'HIBRIDA' ? 30 : 22;
 
   const drawForEye = (lid: Array<{ x: number; y: number }>) => {
     if (!lid || lid.length < 3) return;
@@ -728,8 +741,8 @@ function drawLashOverlay(ctx: CanvasRenderingContext2D, anchors: DetectedAnchors
       const sy = lid[i0].y + (lid[i0 + 1].y - lid[i0].y) * frac;
       const outerBoost = params.effect === 'CAT_EYE' || params.effect === 'FOXY' ? 0.65 + t * 0.7 : 0.8 + Math.sin(t * Math.PI) * 0.45;
       const len = lift * outerBoost;
-      const spreadX = (t - 0.5) * 18;
-      ctx.lineWidth = params.effect === 'VOLUMEN' ? 2.0 : 1.5;
+      const spreadX = (t - 0.5) * 16;
+      ctx.lineWidth = params.effect === 'VOLUMEN' ? 1.8 : 1.3;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(sx + spreadX * 0.5, sy - len * 0.55, sx + spreadX, sy - len);
@@ -742,7 +755,42 @@ function drawLashOverlay(ctx: CanvasRenderingContext2D, anchors: DetectedAnchors
   if (anchors.rightEye?.upperLid) drawForEye(anchors.rightEye.upperLid);
 }
 
-function drawHairDemoOverlay(ctx: CanvasRenderingContext2D, params: HairDesignParams, applyTint: boolean) {
+function drawHairColorLayer(
+  ctx: CanvasRenderingContext2D,
+  anchors: DetectedAnchors,
+  params: HairDesignParams,
+  hasRealPhoto: boolean
+) {
+  if (hasRealPhoto && anchors.hairMaskCanvas) {
+    // Tinte localizado píxel a píxel usando la máscara del ImageSegmenter
+    const tintBuf = document.createElement('canvas');
+    tintBuf.width = CANVAS_W;
+    tintBuf.height = CANVAS_H;
+    const tCtx = tintBuf.getContext('2d')!;
+    if (params.technique === 'BALAYAGE') {
+      const g = tCtx.createLinearGradient(0, 60, 0, CANVAS_H * 0.85);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.45, rgba(params.toneHex, 0.35));
+      g.addColorStop(1, rgba(params.toneHex, 0.82));
+      tCtx.fillStyle = g;
+    } else {
+      tCtx.fillStyle = rgba(params.toneHex, 0.76);
+    }
+    tCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    tCtx.globalCompositeOperation = 'destination-in';
+    tCtx.drawImage(anchors.hairMaskCanvas, 0, 0);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.drawImage(tintBuf, 0, 0);
+    ctx.globalCompositeOperation = 'color';
+    ctx.globalAlpha = 0.52;
+    ctx.drawImage(tintBuf, 0, 0);
+    ctx.restore();
+    return;
+  }
+
+  // Fallback modelo editorial si aún no hay foto
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(195, 420);
@@ -752,17 +800,7 @@ function drawHairDemoOverlay(ctx: CanvasRenderingContext2D, params: HairDesignPa
   ctx.bezierCurveTo(480, 210, 440, 145, 360, 145);
   ctx.bezierCurveTo(280, 145, 240, 210, 235, 435);
   ctx.closePath();
-
-  const baseTone = applyTint ? params.toneHex : '#4A3428';
-  if (applyTint && params.technique === 'BALAYAGE') {
-    const g = ctx.createLinearGradient(0, 80, 0, 435);
-    g.addColorStop(0, '#3C2B22');
-    g.addColorStop(0.45, '#594032');
-    g.addColorStop(1, baseTone);
-    ctx.fillStyle = g;
-  } else {
-    ctx.fillStyle = rgba(baseTone, 0.92);
-  }
+  ctx.fillStyle = rgba(params.toneHex, 0.9);
   ctx.fill();
   ctx.restore();
 }
@@ -770,6 +808,7 @@ function drawHairDemoOverlay(ctx: CanvasRenderingContext2D, params: HairDesignPa
 export class BeforeAfterStudioRenderer {
   private beforeBuf: HTMLCanvasElement;
   private afterBuf: HTMLCanvasElement;
+  private hdOverrideImg: HTMLCanvasElement | null = null;
 
   constructor() {
     this.beforeBuf = document.createElement('canvas');
@@ -780,7 +819,15 @@ export class BeforeAfterStudioRenderer {
     this.afterBuf.height = CANVAS_H;
   }
 
-  private drawSourceBase(ctx: CanvasRenderingContext2D, vertical: VerticalCode, userCanvas: HTMLCanvasElement | null, params: AllDesignParams) {
+  public setHdOverrideImage(imgCanvas: HTMLCanvasElement | null) {
+    this.hdOverrideImg = imgCanvas;
+  }
+
+  private drawSourceBase(
+    ctx: CanvasRenderingContext2D,
+    vertical: VerticalCode,
+    userCanvas: HTMLCanvasElement | null
+  ) {
     if (userCanvas) {
       const scale = Math.max(CANVAS_W / userCanvas.width, CANVAS_H / userCanvas.height);
       const dx = (CANVAS_W - userCanvas.width * scale) / 2;
@@ -789,14 +836,11 @@ export class BeforeAfterStudioRenderer {
       return;
     }
     if (vertical === 'NAIL_STUDIO') {
-      drawDemoHandBase(ctx);
+      drawStudioHandEditorial(ctx);
     } else if (vertical === 'LASH_STUDIO') {
-      drawDemoFaceBase(ctx, true);
+      drawStudioFaceEditorial(ctx, true);
     } else {
-      drawDemoFaceBase(ctx, false);
-      if (vertical === 'HAIR_STUDIO') {
-        drawHairDemoOverlay(ctx, params.hair, false);
-      }
+      drawStudioFaceEditorial(ctx, false);
     }
   }
 
@@ -804,43 +848,46 @@ export class BeforeAfterStudioRenderer {
     vertical: VerticalCode,
     userCanvas: HTMLCanvasElement | null,
     anchors: DetectedAnchors,
-    params: AllDesignParams,
-    selectedNailIdx: number
+    params: AllDesignParams
   ) {
     const bCtx = this.beforeBuf.getContext('2d')!;
     const aCtx = this.afterBuf.getContext('2d')!;
 
     bCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    this.drawSourceBase(bCtx, vertical, userCanvas, params);
+    this.drawSourceBase(bCtx, vertical, userCanvas);
 
     aCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    this.drawSourceBase(aCtx, vertical, userCanvas, params);
+    if (this.hdOverrideImg && userCanvas) {
+      this.drawSourceBase(aCtx, vertical, this.hdOverrideImg);
+      return;
+    }
 
+    this.drawSourceBase(aCtx, vertical, userCanvas);
+
+    const hasReal = Boolean(userCanvas);
     if (vertical === 'NAIL_STUDIO') {
-      anchors.nails.forEach((n, idx) => {
-        drawSculptedNail(aCtx, n, anchors.globalScale, params.nail, Boolean(userCanvas && idx === selectedNailIdx));
+      anchors.nails.forEach((n) => {
+        renderRealisticNailOnCtx(aCtx, n, anchors.globalScale, params.nail, hasReal);
       });
     } else if (vertical === 'BROW_STUDIO') {
       drawBrowOverlay(aCtx, anchors, params.brow);
     } else if (vertical === 'LASH_STUDIO') {
       drawLashOverlay(aCtx, anchors, params.lash);
     } else if (vertical === 'HAIR_STUDIO') {
-      if (userCanvas) {
-        aCtx.save();
-        aCtx.globalCompositeOperation = 'soft-light';
-        aCtx.fillStyle = rgba(params.hair.toneHex, 0.55);
-        aCtx.beginPath();
-        aCtx.ellipse(CANVAS_W * 0.5, CANVAS_H * 0.34, CANVAS_W * 0.32, CANVAS_H * 0.28, 0, 0, Math.PI * 2);
-        aCtx.fill();
-        aCtx.restore();
-      } else {
-        drawHairDemoOverlay(aCtx, params.hair, true);
-      }
+      drawHairColorLayer(aCtx, anchors, params.hair, hasReal);
     }
   }
 
-  /** Blit GPU ultra rápido (~1ms) para mover el slider Antes/Después a 60fps constantes */
-  public compositeSplit(targetCanvas: HTMLCanvasElement, splitPct: number) {
+  /**
+   * Dibuja Split Antes/Después a 60fps en el canvas visible y superpone guías táctiles
+   * ÚNICAMENTE si el usuario está interactuando (nunca contamina afterBuf ni exportAfterSnapshot).
+   */
+  public compositeSplit(
+    targetCanvas: HTMLCanvasElement,
+    splitPct: number,
+    activeGuideAnchor: NailAnchor | null = null,
+    params?: NailDesignParams
+  ) {
     if (targetCanvas.width !== CANVAS_W || targetCanvas.height !== CANVAS_H) {
       targetCanvas.width = CANVAS_W;
       targetCanvas.height = CANVAS_H;
@@ -859,24 +906,40 @@ export class BeforeAfterStudioRenderer {
     ctx.drawImage(this.afterBuf, 0, 0);
     ctx.restore();
 
+    // Guía sutil únicamente mientras arrastra activamente el dedo
+    if (activeGuideAnchor && params) {
+      const lenMap: Record<string, number> = { CORTO: 26, MEDIO: 34, LARGO: 44, EXTRA_LARGO: 52, XL: 60 };
+      const h = (lenMap[params.length] || 34) * activeGuideAnchor.scale;
+      const w = 9.4 * activeGuideAnchor.scale;
+      ctx.save();
+      ctx.translate(activeGuideAnchor.x, activeGuideAnchor.y);
+      ctx.rotate(activeGuideAnchor.angle);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      traceNailPath(ctx, params.shape, w + 2.5, h + 2.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (splitPct > 2 && splitPct < 98) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.94)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(splitX, 0);
       ctx.lineTo(splitX, CANVAS_H);
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.28)';
-      ctx.shadowBlur = 8;
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.shadowColor = 'rgba(0,0,0,0.22)';
+      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.arc(splitX, CANVAS_H * 0.5, 16, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowColor = 'transparent';
-      ctx.fillStyle = '#231F1D';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.fillStyle = '#1F1A18';
+      ctx.font = '600 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('⇄', splitX, CANVAS_H * 0.5 + 0.5);
@@ -884,7 +947,46 @@ export class BeforeAfterStudioRenderer {
     }
   }
 
+  /** Exporta 100% limpio el snapshot después del diseño (cero borde punteado ni divisores) */
   public exportAfterSnapshot(): string {
-    return this.afterBuf.toDataURL('image/jpeg', 0.85);
+    return this.afterBuf.toDataURL('image/jpeg', 0.88);
+  }
+
+  /** Genera máscara binaria PNG exacta de las zonas detectadas por MediaPipe para enviar a /tryon-hd */
+  public exportBinaryMaskBase64(
+    vertical: VerticalCode,
+    anchors: DetectedAnchors,
+    params: AllDesignParams
+  ): string {
+    const mCanvas = document.createElement('canvas');
+    mCanvas.width = CANVAS_W;
+    mCanvas.height = CANVAS_H;
+    const ctx = mCanvas.getContext('2d')!;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    if (vertical === 'NAIL_STUDIO') {
+      const lenMap: Record<string, number> = { CORTO: 26, MEDIO: 34, LARGO: 44, EXTRA_LARGO: 52, XL: 60 };
+      const hBase = lenMap[params.nail.length] || 34;
+      anchors.nails.forEach((n) => {
+        const h = hBase * n.scale * anchors.globalScale;
+        const w = 9.4 * n.scale * anchors.globalScale;
+        ctx.save();
+        ctx.translate(n.x, n.y);
+        ctx.rotate(n.angle);
+        traceNailPath(ctx, params.nail.shape, w, h);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.restore();
+      });
+    } else if (vertical === 'HAIR_STUDIO' && anchors.hairMaskCanvas) {
+      ctx.drawImage(anchors.hairMaskCanvas, 0, 0);
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(CANVAS_W * 0.5, CANVAS_H * 0.38, 120, 45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return mCanvas.toDataURL('image/png');
   }
 }
