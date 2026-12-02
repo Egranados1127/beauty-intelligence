@@ -4,11 +4,13 @@ import {
   decideDesignAdjustment,
   fetchAvailability,
   fetchClientAppointments,
+  fetchClientScheduleRequests,
   postClientMessage,
+  postClientScheduleMessage,
   rescheduleAppointment,
 } from '../api';
 import { useAppStore } from '../store';
-import type { AppointmentRecord, AvailabilitySlot } from '../types';
+import type { AppointmentRecord, AvailabilitySlot, ScheduleRequestItem } from '../types';
 
 interface Props {
   onGoStudio: () => void;
@@ -32,13 +34,19 @@ export function AppointmentsTab({ onGoStudio, onToast }: Props) {
   const [rescheduleApt, setRescheduleApt] = useState<AppointmentRecord | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleSlots, setRescheduleSlots] = useState<AvailabilitySlot[]>([]);
+  const [scheduleRequests, setScheduleRequests] = useState<ScheduleRequestItem[]>([]);
+  const [reqDrafts, setReqDrafts] = useState<Record<string, string>>({});
 
   async function refreshList() {
     if (!clientToken) return;
     setRefreshing(true);
     try {
-      const res = await fetchClientAppointments(slug, clientToken);
-      setAppointments(res.appointments);
+      const [aptRes, reqRes] = await Promise.all([
+        fetchClientAppointments(slug, clientToken),
+        fetchClientScheduleRequests(slug, clientToken).catch(() => ({ schedule_requests: [] })),
+      ]);
+      setAppointments(aptRes.appointments);
+      setScheduleRequests(reqRes.schedule_requests || []);
     } catch (err: any) {
       onToast(err.message || 'No pudimos actualizar tus citas.');
     } finally {
@@ -124,6 +132,21 @@ export function AppointmentsTab({ onGoStudio, onToast }: Props) {
     }
   }
 
+  async function handleSendScheduleMsg(reqId: string) {
+    if (!clientToken) return;
+    const text = (reqDrafts[reqId] || '').trim();
+    if (!text) return;
+    try {
+      const msg = await postClientScheduleMessage(slug, clientToken, reqId, text);
+      setScheduleRequests((prev) =>
+        prev.map((r) => (r.id === reqId ? { ...r, messages: [...(r.messages || []), msg] } : r))
+      );
+      setReqDrafts((p) => ({ ...p, [reqId]: '' }));
+    } catch (err: any) {
+      onToast(err.message || 'No pudimos enviar tu mensaje.');
+    }
+  }
+
   return (
     <div className="w-full max-w-2xl mx-auto px-3.5 pt-2 pb-28 space-y-3.5">
       <div className="flex items-center justify-between">
@@ -141,6 +164,68 @@ export function AppointmentsTab({ onGoStudio, onToast }: Props) {
           Actualizar
         </button>
       </div>
+
+      {/* Conversaciones de acuerdo de horario con la dueña */}
+      {scheduleRequests.length > 0 && (
+        <div className="space-y-2.5">
+          {scheduleRequests.map((req) => (
+            <div key={req.id} className="bg-white rounded-3xl border border-[#EAE1D8] p-4 space-y-2.5 shadow-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold text-[#8A7F79]">Acuerdo {req.code} · {req.requested_date}</span>
+                  <h3 className="font-bold text-sm text-[#1F1A18]">{req.service_names.join(' + ')} ({req.total_work_min} min)</h3>
+                  {req.preferred_time_hint && (
+                    <div className="text-[11px] text-[#6C635E]">Sugeriste: {req.preferred_time_hint}</div>
+                  )}
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[10px] font-bold shrink-0 ${
+                    req.status === 'CONFIRMED'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {req.status === 'CONFIRMED' ? `✓ Agendada (${req.appointment_code || ''})` : '💬 Acordando horario'}
+                </span>
+              </div>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                {(req.messages || []).map((m) => (
+                  <div
+                    key={m.id}
+                    className={`p-2 rounded-xl text-xs ${
+                      m.sender_role === 'CLIENT'
+                        ? 'bg-[var(--brand-primary-soft)] text-[#1F1A18] ml-6'
+                        : 'bg-[#F5F1EC] text-[#1F1A18] mr-6'
+                    }`}
+                  >
+                    <span className="font-bold text-[10px] block opacity-75">{m.sender_name}</span>
+                    {m.body}
+                  </div>
+                ))}
+              </div>
+              {req.status === 'OPEN' && (
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={reqDrafts[req.id] || ''}
+                    onChange={(e) => setReqDrafts((p) => ({ ...p, [req.id]: e.target.value }))}
+                    placeholder="Responde para acordar la hora..."
+                    className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#DFD5CC] text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSendScheduleMsg(req.id)}
+                    className="min-w-[44px] min-h-[40px] rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center"
+                    aria-label="Enviar mensaje de acuerdo"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {appointments.length === 0 ? (
         <div className="bg-white rounded-3xl border border-[#EAE1D8] p-8 text-center space-y-3">

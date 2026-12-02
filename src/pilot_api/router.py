@@ -105,6 +105,41 @@ class ServiceCreatePayload(BaseModel):
     cleanup_buffer_min: Optional[int] = Field(default=None, ge=0, le=60)
 
 
+class ServiceUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=300)
+    price_cop: Optional[int] = Field(default=None, ge=1000)
+    work_duration_min: Optional[int] = Field(default=None, ge=10, le=360)
+    cleanup_buffer_min: Optional[int] = Field(default=None, ge=0, le=60)
+
+
+class OwnerCalendarUpdatePayload(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    is_open: Optional[bool] = None
+    open_time: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    close_time: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    blocked_slots: Optional[List[str]] = None
+    note: Optional[str] = Field(default=None, max_length=240)
+
+
+class ClientScheduleRequestPayload(BaseModel):
+    requested_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    preferred_time_hint: str = Field(default="", max_length=60)
+    service_ids: List[str] = Field(..., min_length=1)
+    professional_id: Optional[str] = "ANY"
+    extra_minutes: int = Field(default=0, ge=0, le=240)
+    extra_price_cop: int = Field(default=0, ge=0)
+    design_brief: Optional[Dict[str, Any]] = None
+    message: str = Field(..., min_length=2, max_length=500)
+
+
+class ConfirmScheduleRequestPayload(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    professional_id: Optional[str] = None
+    owner_note: str = Field(default="", max_length=300)
+
+
 class ProfessionalCreatePayload(BaseModel):
     display_name: str = Field(..., min_length=2, max_length=80)
     role: str = Field(default="Especialista", max_length=80)
@@ -352,6 +387,38 @@ async def public_client_post_message(
     )
 
 
+@router.post("/public/tenants/{slug}/schedule-requests", status_code=201)
+async def public_client_create_schedule_request(
+    slug: str,
+    payload: ClientScheduleRequestPayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.create_client_schedule_request(slug, x_client_token, payload.model_dump())
+
+
+@router.get("/public/tenants/{slug}/clients/me/schedule-requests")
+async def public_client_list_schedule_requests(
+    slug: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return {"schedule_requests": store.get_client_schedule_requests(slug, x_client_token)}
+
+
+@router.post("/public/tenants/{slug}/clients/me/schedule-requests/{req_id}/messages", status_code=201)
+async def public_client_post_schedule_request_message(
+    slug: str,
+    req_id: str,
+    payload: AppointmentMessagePayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.post_schedule_request_message(
+        slug, req_id, sender_role="CLIENT", body=payload.body, token=x_client_token
+    )
+
+
 @router.post("/public/tenants/{slug}/clients/me/arco", status_code=201)
 async def public_client_arco(
     slug: str,
@@ -483,6 +550,19 @@ async def admin_create_service(
     return store.create_service(slug, payload.model_dump(exclude_none=True))
 
 
+@router.put("/admin/tenants/{slug}/services/{service_id}")
+async def admin_update_service(
+    slug: str,
+    service_id: str,
+    payload: ServiceUpdatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
+    store = get_saas_store()
+    return store.update_service(slug, service_id, payload.model_dump(exclude_none=True))
+
+
 @router.delete("/admin/tenants/{slug}/services/{service_id}")
 async def admin_delete_service(
     slug: str,
@@ -494,6 +574,56 @@ async def admin_delete_service(
     store = get_saas_store()
     store.delete_service(slug, service_id)
     return {"deleted": True, "service_id": service_id}
+
+
+@router.get("/admin/tenants/{slug}/calendar")
+async def admin_get_calendar(
+    slug: str,
+    date: str,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
+    store = get_saas_store()
+    return store.get_owner_calendar(slug, date)
+
+
+@router.put("/admin/tenants/{slug}/calendar")
+async def admin_update_calendar(
+    slug: str,
+    payload: OwnerCalendarUpdatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
+    store = get_saas_store()
+    return store.update_owner_calendar(slug, payload.model_dump(exclude_none=True))
+
+
+@router.post("/admin/tenants/{slug}/schedule-requests/{req_id}/messages", status_code=201)
+async def admin_post_schedule_request_message(
+    slug: str,
+    req_id: str,
+    payload: AppointmentMessagePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
+    store = get_saas_store()
+    return store.post_schedule_request_message(slug, req_id, sender_role="SALON", body=payload.body)
+
+
+@router.post("/admin/tenants/{slug}/schedule-requests/{req_id}/confirm")
+async def admin_confirm_schedule_request(
+    slug: str,
+    req_id: str,
+    payload: ConfirmScheduleRequestPayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
+    store = get_saas_store()
+    return store.confirm_schedule_request_as_appointment(slug, req_id, payload.model_dump(exclude_none=True))
 
 
 @router.post("/admin/tenants/{slug}/professionals", status_code=201)

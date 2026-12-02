@@ -357,8 +357,12 @@ def detect_lan_ip() -> str:
         return "127.0.0.1"
 
 
+def _now_bogota() -> datetime:
+    return datetime.now(COLOMBIA_TZ)
+
+
 def _today_bogota() -> date:
-    return datetime.now(COLOMBIA_TZ).date()
+    return _now_bogota().date()
 
 
 def _hex_to_luminance(hex_color: str) -> float:
@@ -706,7 +710,7 @@ class MultiTenantStudioStore:
             "look_alternatives": {
                 k: v for k, v in LOOK_ALTERNATIVES_CATALOG.items() if k in active
             },
-            "upcoming_days": self._build_upcoming_days(14),
+            "upcoming_days": self._build_upcoming_days(14, tenant=tenant),
             "hd_cloud_enabled": detect_configured_hd_provider() is not None,
             "hd_provider": (detect_configured_hd_provider() or (None, None))[0],
             "hd_quota": self.get_tryon_quota_status(slug, token=token, visitor_id=visitor_id),
@@ -716,7 +720,27 @@ class MultiTenantStudioStore:
             },
         }
 
-    def _build_upcoming_days(self, count: int) -> List[Dict[str, Any]]:
+    def _get_day_calendar_config(self, tenant: Optional[Dict[str, Any]], target_date: date) -> Dict[str, Any]:
+        overrides = (tenant or {}).get("calendar_overrides", {})
+        raw = overrides.get(target_date.isoformat(), {}) if isinstance(overrides, dict) else {}
+        default_open = target_date.weekday() != 6
+        is_open = bool(raw["is_open"]) if "is_open" in raw else default_open
+        open_time = str(raw.get("open_time") or "08:00")
+        close_time = str(raw.get("close_time") or "19:00")
+        blocked_slots = sorted({
+            str(s) for s in (raw.get("blocked_slots") or [])
+            if isinstance(s, str) and len(s) == 5 and ":" in s
+        })
+        return {
+            "is_open": is_open,
+            "open_time": open_time,
+            "close_time": close_time,
+            "blocked_slots": blocked_slots,
+            "note": str(raw.get("note") or ""),
+            "has_override": bool(raw),
+        }
+
+    def _build_upcoming_days(self, count: int, tenant: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         today = _today_bogota()
         weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
         months = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
@@ -725,6 +749,7 @@ class MultiTenantStudioStore:
             d = today + timedelta(days=i)
             is_hol = ColombiaCalendarService.is_holiday(d)
             is_sun = d.weekday() == 6
+            cfg = self._get_day_calendar_config(tenant, d)
             days.append({
                 "iso": d.isoformat(),
                 "day_num": d.day,
@@ -733,7 +758,10 @@ class MultiTenantStudioStore:
                 "is_today": i == 0,
                 "is_holiday": is_hol,
                 "is_sunday": is_sun,
-                "is_open": not is_sun,
+                "is_open": cfg["is_open"],
+                "open_time": cfg["open_time"],
+                "close_time": cfg["close_time"],
+                "blocked_count": len(cfg["blocked_slots"]),
                 "label": "Hoy" if i == 0 else ("Mañana" if i == 1 else f"{weekdays[d.weekday()]} {d.day} {months[d.month]}"),
             })
         return days
@@ -755,17 +783,27 @@ class MultiTenantStudioStore:
             for st in tenant["stations"]
         ]
         pros: List[ProfessionalProfile] = []
+        day_cfg = self._get_day_calendar_config(tenant, target_date)
+        open_h, open_m = map(int, day_cfg["open_time"].split(":"))
+        close_h, close_m = map(int, day_cfg["close_time"].split(":"))
+        cfg_open_t = time(open_h, open_m)
+        cfg_close_t = time(close_h, close_m)
         for p in tenant["professionals"]:
             sh_h, sh_m = map(int, p["shift_start"].split(":"))
             eh_h, eh_m = map(int, p["shift_end"].split(":"))
+            pro_start = time(sh_h, sh_m)
+            pro_end = time(eh_h, eh_m)
+            if day_cfg["has_override"]:
+                pro_start = min(pro_start, cfg_open_t)
+                pro_end = max(pro_end, cfg_close_t)
             pros.append(
                 ProfessionalProfile(
                     id=UUID(p["id"]),
                     display_name=p["display_name"],
                     skills=set(p["skills"]),
                     alpha_p=float(p.get("alpha_p", 1.0)),
-                    shift_start=time(sh_h, sh_m),
-                    shift_end=time(eh_h, eh_m),
+                    shift_start=pro_start,
+                    shift_end=pro_end,
                 )
             )
 
@@ -781,6 +819,27 @@ class MultiTenantStudioStore:
         station_by_type = {st["resource_type"]: UUID(st["id"]) for st in tenant["stations"]}
         services_by_id = {s["id"]: s for s in tenant["services"]}
         allocations: List[AppointmentStageAllocation] = []
+
+        # Bloqueos explícitos de la dueña por franja de 30 min (no permiten solapar servicio+limpieza)
+        for hhmm in day_cfg["blocked_slots"]:
+            try:
+                bh, bm = map(int, hhmm.split(":"))
+                b_start = datetime.combine(target_date, time(bh, bm), tzinfo=COLOMBIA_TZ)
+                b_end = b_start + timedelta(minutes=30)
+            except Exception:
+                continue
+            for p in pros:
+                for st in stations:
+                    allocations.append(
+                        AppointmentStageAllocation(
+                            tenant_id=tid,
+                            branch_id=bid,
+                            time_slot=TimeSlot(b_start, b_end),
+                            professional_id=p.id,
+                            resource_station_id=st.id,
+                            is_active_lock=True,
+                        )
+                    )
 
         for apt in tenant["appointments"]:
             if apt["date"] != target_str or apt["status"] not in active_statuses:
@@ -819,6 +878,7 @@ class MultiTenantStudioStore:
         professional_id: Optional[str] = None,
         extra_minutes: int = 0,
         extra_price_cop: int = 0,
+        _include_next_days: bool = True,
     ) -> Dict[str, Any]:
         tenant = self.get_tenant_or_404(slug)
         target_date = date.fromisoformat(target_date_iso)
@@ -830,18 +890,66 @@ class MultiTenantStudioStore:
         is_holiday = ColombiaCalendarService.is_holiday(target_date)
         total_work = sum(s["work_duration_min"] for s in selected) + max(0, int(extra_minutes))
         cleanup_buf = max(s["cleanup_buffer_min"] for s in selected)
+        total_cop = MoneyCOP.from_amount(sum(s["price_cop"] for s in selected) + max(0, int(extra_price_cop)))
+        deposit_cop = DepositCalculator.calculate_deposit_amount(total_cop, total_work, 80)
 
-        if target_date.weekday() == 6:
+        day_cfg = self._get_day_calendar_config(tenant, target_date)
+
+        def _compute_next_days() -> List[Dict[str, Any]]:
+            if not _include_next_days:
+                return []
+            out: List[Dict[str, Any]] = []
+            for d_item in self._build_upcoming_days(10, tenant=tenant):
+                if d_item["iso"] <= target_date_iso or not d_item["is_open"]:
+                    continue
+                sub = self.get_availability(
+                    slug,
+                    d_item["iso"],
+                    service_ids,
+                    professional_id=professional_id,
+                    extra_minutes=extra_minutes,
+                    extra_price_cop=extra_price_cop,
+                    _include_next_days=False,
+                )
+                if sub["slots"]:
+                    out.append({
+                        "date": d_item["iso"],
+                        "label": d_item["label"],
+                        "slots_count": len(sub["slots"]),
+                        "recommended_slot": sub["slots"][0],
+                    })
+                    if len(out) >= 3:
+                        break
+            return out
+
+        if not day_cfg["is_open"]:
+            closed_msg = day_cfg["note"] or (
+                "Los domingos el estudio descansa. Selecciona otro día o coordina un horario especial con la dueña."
+                if target_date.weekday() == 6
+                else "Día cerrado por la administración del salón. Prueba otra fecha o coordina un acuerdo en la app."
+            )
+            next_suggs = _compute_next_days()
             return {
                 "date": target_date_iso,
                 "is_holiday": is_holiday,
                 "is_open": False,
-                "closed_reason": "Los domingos el estudio descansa. Selecciona un día de lunes a sábado.",
+                "closed_reason": closed_msg,
                 "total_work_min": total_work,
                 "cleanup_buffer_min": cleanup_buf,
-                "total_price_cop": sum(s["price_cop"] for s in selected) + max(0, int(extra_price_cop)),
-                "deposit_required_cop": 0,
+                "total_price_cop": int(total_cop.amount),
+                "deposit_required_cop": int(deposit_cop.amount),
                 "slots": [],
+                "smart_suggestions": {
+                    "recommended_slot": next_suggs[0]["recommended_slot"] if next_suggs else None,
+                    "blocked_by_duration_count": 0,
+                    "required_total_min": total_work + cleanup_buf,
+                    "next_days_suggestions": next_suggs,
+                    "message": (
+                        f"El estudio cerró esta fecha. Próximo espacio disponible: {next_suggs[0]['label']} a las {next_suggs[0]['recommended_slot']['label_12h']}."
+                        if next_suggs
+                        else "El estudio cerró esta fecha. Puedes hablar con la dueña aquí mismo para acordar un espacio."
+                    ),
+                },
             }
 
         primary_resource = selected[0]["resource_type"]
@@ -860,11 +968,35 @@ class MultiTenantStudioStore:
             ("WORK_MAIN", StageType.WORK_TIME, total_work, primary_resource),
             ("CLEANUP_BIOSAFETY", StageType.CLEANUP_BUFFER, cleanup_buf, primary_resource),
         ]
-        day_start = datetime.combine(target_date, time(8, 0), tzinfo=COLOMBIA_TZ)
-        day_end = datetime.combine(target_date, time(18, 30), tzinfo=COLOMBIA_TZ)
+        open_h, open_m = map(int, day_cfg["open_time"].split(":"))
+        close_h, close_m = map(int, day_cfg["close_time"].split(":"))
+        day_start = datetime.combine(target_date, time(open_h, open_m), tzinfo=COLOMBIA_TZ)
+        day_end = datetime.combine(target_date, time(close_h, close_m), tzinfo=COLOMBIA_TZ)
+        now_dt = _now_bogota()
+        blocked_set = set(day_cfg["blocked_slots"])
 
         slots_map: Dict[str, Dict[str, Any]] = {}
+        short_fit_keys = set()
+        short_stage = [("WORK_PROBE", StageType.WORK_TIME, 15, primary_resource)]
+
         for p in candidate_pros:
+            # Detectar inicios de franja que tienen algún hueco (>0 min) pero podrían quedar bloqueados por la duración total
+            probe_starts = solver.find_available_slots_for_service(
+                service_stages=short_stage,
+                pro_id=UUID(p["id"]),
+                target_date_start=day_start,
+                target_date_end=day_end,
+                slot_step_min=30,
+            )
+            for pdt in probe_starts:
+                if time(12, 30) <= pdt.time() < time(13, 30):
+                    continue
+                if target_date == now_dt.date() and pdt < now_dt:
+                    continue
+                if pdt.strftime("%H:%M") in blocked_set:
+                    continue
+                short_fit_keys.add(pdt.strftime("%H:%M"))
+
             starts = solver.find_available_slots_for_service(
                 service_stages=stages,
                 pro_id=UUID(p["id"]),
@@ -875,9 +1007,15 @@ class MultiTenantStudioStore:
             for dt_start in starts:
                 if time(12, 30) <= dt_start.time() < time(13, 30):
                     continue
+                if target_date == now_dt.date() and dt_start < now_dt:
+                    continue
                 key = dt_start.strftime("%H:%M")
+                if key in blocked_set:
+                    continue
                 dt_end = dt_start + timedelta(minutes=total_work)
                 dt_clean = dt_end + timedelta(minutes=cleanup_buf)
+                if dt_clean > day_end:
+                    continue
                 if key not in slots_map:
                     slots_map[key] = {
                         "start_time": key,
@@ -890,8 +1028,23 @@ class MultiTenantStudioStore:
                     }
 
         sorted_slots = [slots_map[k] for k in sorted(slots_map.keys())]
-        total_cop = MoneyCOP.from_amount(sum(s["price_cop"] for s in selected) + max(0, int(extra_price_cop)))
-        deposit_cop = DepositCalculator.calculate_deposit_amount(total_cop, total_work, 80)
+        blocked_by_duration_count = max(0, len(short_fit_keys - set(slots_map.keys())))
+        next_suggs = _compute_next_days() if (len(sorted_slots) <= 2 or blocked_by_duration_count > 0) else []
+        recommended = sorted_slots[0] if sorted_slots else (next_suggs[0]["recommended_slot"] if next_suggs else None)
+
+        req_total = total_work + cleanup_buf
+        if not sorted_slots:
+            sugg_msg = (
+                f"Hoy no cabe completo tu servicio ({req_total} min). Te sugerimos el {next_suggs[0]['label']} a las {next_suggs[0]['recommended_slot']['label_12h']} o hablar con {tenant['brand_name']}."
+                if next_suggs
+                else f"No hay un bloque libre de {req_total} min este día. Habla directo con {tenant['brand_name']} para acordar un espacio."
+            )
+        elif blocked_by_duration_count > 0:
+            sugg_msg = (
+                f"Ocultamos {blocked_by_duration_count} franja(s) cortas que chocaban con otra cita porque este servicio requiere {req_total} min. Primer espacio completo: {sorted_slots[0]['label_12h']}."
+            )
+        else:
+            sugg_msg = f"Primer espacio completo disponible: {sorted_slots[0]['label_12h']} ({req_total} min asegurados)."
 
         return {
             "date": target_date_iso,
@@ -902,9 +1055,18 @@ class MultiTenantStudioStore:
             "total_price_cop": int(total_cop.amount),
             "deposit_required_cop": int(deposit_cop.amount),
             "slots": sorted_slots,
+            "smart_suggestions": {
+                "recommended_slot": recommended,
+                "blocked_by_duration_count": blocked_by_duration_count,
+                "required_total_min": req_total,
+                "next_days_suggestions": next_suggs,
+                "message": sugg_msg,
+            },
         }
 
-    def create_appointment(self, slug: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def create_appointment(
+        self, slug: str, payload: Dict[str, Any], allow_owner_override: bool = False
+    ) -> Dict[str, Any]:
         tenant = self.get_tenant_or_404(slug)
         target_date_iso = payload["date"]
         start_time_str = payload["start_time"]
@@ -914,21 +1076,74 @@ class MultiTenantStudioStore:
         extra_min = max(0, int(payload.get("extra_minutes") or design_brief.get("extra_minutes") or 0))
         extra_cop = max(0, int(payload.get("extra_price_cop") or design_brief.get("extra_price_cop") or 0))
 
-        avail = self.get_availability(
-            slug, target_date_iso, service_ids, pro_id,
-            extra_minutes=extra_min, extra_price_cop=extra_cop,
-        )
-        matching_slot = next((s for s in avail["slots"] if s["start_time"] == start_time_str), None)
-        if not matching_slot:
-            raise ConcurrencyConflictError(
-                detail=f"El horario {start_time_str} del {target_date_iso} ya no está disponible. Elige otra franja.",
-            )
-
         services_by_id = {s["id"]: s for s in tenant["services"]}
         selected = [services_by_id[sid] for sid in service_ids if sid in services_by_id]
+        if not selected:
+            raise ValidationError(detail="Selecciona al menos un servicio válido.")
+
+        total_work = sum(s["work_duration_min"] for s in selected) + extra_min
+        cleanup_buf = max(s["cleanup_buffer_min"] for s in selected)
+
+        if allow_owner_override:
+            target_date = date.fromisoformat(target_date_iso)
+            # Si había bloqueo administrativo de la dueña en esa franja, se libera explícitamente al confirmar acuerdo
+            ov_map = tenant.setdefault("calendar_overrides", {})
+            if target_date_iso in ov_map and isinstance(ov_map[target_date_iso], dict):
+                ov = ov_map[target_date_iso]
+                if "blocked_slots" in ov:
+                    ov["blocked_slots"] = [b for b in ov["blocked_slots"] if b != start_time_str]
+            st_h, st_m = map(int, start_time_str.split(":"))
+            dt_start = datetime.combine(target_date, time(st_h, st_m), tzinfo=COLOMBIA_TZ)
+            dt_end = dt_start + timedelta(minutes=total_work)
+            dt_clean = dt_end + timedelta(minutes=cleanup_buf)
+            picked_pro = next(
+                (p for p in tenant["professionals"] if pro_id != "ANY" and p["id"] == pro_id),
+                tenant["professionals"][0],
+            )
+            active_statuses = {
+                AppointmentStatus.HOLD_PENDING_PAYMENT.value,
+                AppointmentStatus.PENDING_TECH_VALIDATION.value,
+                "PENDING_CLIENT_APPROVAL",
+                AppointmentStatus.CONFIRMED.value,
+                AppointmentStatus.CHECKED_IN.value,
+                AppointmentStatus.IN_PROGRESS.value,
+            }
+            for existing in tenant.get("appointments", []):
+                if (
+                    existing.get("date") != target_date_iso
+                    or existing.get("status") not in active_statuses
+                    or existing.get("professional_id") != picked_pro["id"]
+                ):
+                    continue
+                eh1, em1 = map(int, existing["start_time"].split(":"))
+                eh2, em2 = map(int, (existing.get("cleanup_end_time") or existing["end_time"]).split(":"))
+                ex_start = datetime.combine(target_date, time(eh1, em1), tzinfo=COLOMBIA_TZ)
+                ex_end = datetime.combine(target_date, time(eh2, em2), tzinfo=COLOMBIA_TZ)
+                if dt_start < ex_end and ex_start < dt_clean:
+                    raise ConcurrencyConflictError(
+                        detail=f"{picked_pro['display_name']} ya tiene la cita {existing['code']} ({existing['start_time']}–{existing['end_time']}) en ese horario.",
+                    )
+            matching_slot = {
+                "start_time": start_time_str,
+                "end_time": dt_end.strftime("%H:%M"),
+                "cleanup_end_time": dt_clean.strftime("%H:%M"),
+                "label_12h": dt_start.strftime("%I:%M %p").lstrip("0"),
+                "professional_id": picked_pro["id"],
+                "professional_name": picked_pro["display_name"],
+            }
+        else:
+            avail = self.get_availability(
+                slug, target_date_iso, service_ids, pro_id,
+                extra_minutes=extra_min, extra_price_cop=extra_cop,
+            )
+            matching_slot = next((s for s in avail["slots"] if s["start_time"] == start_time_str), None)
+            if not matching_slot:
+                raise ConcurrencyConflictError(
+                    detail=f"El horario {start_time_str} del {target_date_iso} ya no está disponible. Elige otra franja.",
+                )
+
         total_int = sum(s["price_cop"] for s in selected) + extra_cop
         total_cop = MoneyCOP.from_amount(total_int)
-        total_work = sum(s["work_duration_min"] for s in selected) + extra_min
         deposit_cop = DepositCalculator.calculate_deposit_amount(total_cop, total_work, 80)
 
         prefix = tenant.get("monogram", "BI")[:2].upper()
@@ -1203,9 +1418,12 @@ class MultiTenantStudioStore:
             "professionals": tenant["professionals"],
             "services": tenant["services"],
             "appointments": appointments,
+            "upcoming_days": self._build_upcoming_days(14, tenant=tenant),
+            "schedule_requests": list(reversed(tenant.get("schedule_requests", []))),
             "metrics": {
                 "today_count": sum(1 for a in appointments if a["date"] == today_str and a["status"] != AppointmentStatus.CANCELLED.value),
                 "pending_validations_count": sum(1 for a in appointments if a["status"] == AppointmentStatus.PENDING_TECH_VALIDATION.value),
+                "open_schedule_requests_count": sum(1 for r in tenant.get("schedule_requests", []) if r.get("status") == "OPEN"),
                 "total_appointments": len(appointments),
                 "accrual_revenue_cop": accrual_total,
                 "completed_revenue_cop": completed_total,
@@ -1304,6 +1522,43 @@ class MultiTenantStudioStore:
         self._save()
         return new_srv
 
+    def update_service(self, slug: str, service_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        tenant = self.get_tenant_or_404(slug)
+        srv = next((s for s in tenant["services"] if s["id"] == service_id), None)
+        if not srv:
+            raise ValidationError(detail="Servicio no encontrado.")
+        vertical_code = srv["vertical_code"]
+        manifest = self.registry.get_or_raise(vertical_code)
+
+        merged = {
+            **srv,
+            "name": str(payload.get("name", srv["name"])).strip(),
+            "description": str(payload.get("description", srv.get("description", ""))).strip(),
+            "price_cop": int(payload.get("price_cop", srv["price_cop"])),
+            "work_duration_min": int(payload.get("work_duration_min", srv["work_duration_min"])),
+            "cleanup_buffer_min": int(payload.get("cleanup_buffer_min", srv["cleanup_buffer_min"])),
+        }
+        self.dlp_filter.enforce_service_payload(vertical_code, merged)
+        BiosafetyGate.enforce_cleanup_buffer(manifest, merged["cleanup_buffer_min"])
+
+        srv.update({
+            "name": merged["name"],
+            "description": merged["description"],
+            "price_cop": merged["price_cop"],
+            "work_duration_min": merged["work_duration_min"],
+            "cleanup_buffer_min": merged["cleanup_buffer_min"],
+        })
+        self.audit_ledger.append(
+            tenant_id=UUID(tenant["tenant_id"]),
+            actor_id=tenant["owner_name"],
+            actor_role="SALON_ADMIN",
+            action="SERVICE_UPDATED",
+            resource=f"tenant:{tenant['slug']}/service:{srv['id']}",
+            details={"price_cop": srv["price_cop"], "work_duration_min": srv["work_duration_min"]},
+        )
+        self._save()
+        return srv
+
     def delete_service(self, slug: str, service_id: str) -> bool:
         tenant = self.get_tenant_or_404(slug)
         before = len(tenant["services"])
@@ -1312,6 +1567,124 @@ class MultiTenantStudioStore:
             raise ValidationError(detail="Servicio no encontrado.")
         self._save()
         return True
+
+    def get_owner_calendar(self, slug: str, target_date_iso: str) -> Dict[str, Any]:
+        tenant = self.get_tenant_or_404(slug)
+        target_date = date.fromisoformat(target_date_iso)
+        cfg = self._get_day_calendar_config(tenant, target_date)
+        open_h, open_m = map(int, cfg["open_time"].split(":"))
+        close_h, close_m = map(int, cfg["close_time"].split(":"))
+        open_t = time(open_h, open_m)
+        close_t = time(close_h, close_m)
+        blocked_set = set(cfg["blocked_slots"])
+
+        active_statuses = {
+            AppointmentStatus.HOLD_PENDING_PAYMENT.value,
+            AppointmentStatus.PENDING_TECH_VALIDATION.value,
+            "PENDING_CLIENT_APPROVAL",
+            AppointmentStatus.CONFIRMED.value,
+            AppointmentStatus.CHECKED_IN.value,
+            AppointmentStatus.IN_PROGRESS.value,
+            AppointmentStatus.COMPLETED.value,
+        }
+        day_apts = [
+            a for a in tenant.get("appointments", [])
+            if a.get("date") == target_date_iso and a.get("status") in active_statuses
+        ]
+
+        # Rejilla completa cada 30 min entre 07:00 y 20:30 para edición visual de la dueña
+        grid_start = min(time(8, 0), open_t)
+        grid_end = max(time(19, 0), close_t)
+        cur = datetime.combine(target_date, grid_start, tzinfo=COLOMBIA_TZ)
+        end_bound = datetime.combine(target_date, grid_end, tzinfo=COLOMBIA_TZ)
+        timeline: List[Dict[str, Any]] = []
+        while cur < end_bound:
+            hhmm = cur.strftime("%H:%M")
+            cur_end = cur + timedelta(minutes=30)
+            in_hours = open_t <= cur.time() < close_t
+            is_lunch = time(12, 30) <= cur.time() < time(13, 30)
+            booked_apt = None
+            for apt in day_apts:
+                sh, sm = map(int, apt["start_time"].split(":"))
+                eh, em = map(int, (apt.get("cleanup_end_time") or apt["end_time"]).split(":"))
+                a_start = datetime.combine(target_date, time(sh, sm), tzinfo=COLOMBIA_TZ)
+                a_end = datetime.combine(target_date, time(eh, em), tzinfo=COLOMBIA_TZ)
+                if cur < a_end and a_start < cur_end:
+                    booked_apt = apt
+                    break
+
+            if not cfg["is_open"] or not in_hours:
+                state = "CLOSED_HOURS"
+            elif booked_apt:
+                state = "BOOKED"
+            elif is_lunch:
+                state = "LUNCH"
+            elif hhmm in blocked_set:
+                state = "BLOCKED"
+            else:
+                state = "FREE"
+
+            timeline.append({
+                "time": hhmm,
+                "label_12h": cur.strftime("%I:%M %p").lstrip("0"),
+                "state": state,
+                "appointment_code": booked_apt["code"] if booked_apt else None,
+                "client_name": booked_apt["client_name"] if booked_apt else None,
+                "service_summary": ", ".join(booked_apt.get("service_names", [])) if booked_apt else None,
+            })
+            cur = cur_end
+
+        return {
+            "date": target_date_iso,
+            "is_holiday": ColombiaCalendarService.is_holiday(target_date),
+            "is_open": cfg["is_open"],
+            "open_time": cfg["open_time"],
+            "close_time": cfg["close_time"],
+            "blocked_slots": cfg["blocked_slots"],
+            "note": cfg["note"],
+            "slots": timeline,
+            "schedule_requests": list(reversed(tenant.get("schedule_requests", []))),
+        }
+
+    def update_owner_calendar(self, slug: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        tenant = self.get_tenant_or_404(slug)
+        target_iso = str(payload["date"])
+        target_date = date.fromisoformat(target_iso)
+        prev = self._get_day_calendar_config(tenant, target_date)
+
+        is_open = bool(payload["is_open"]) if "is_open" in payload and payload["is_open"] is not None else prev["is_open"]
+        open_time = str(payload.get("open_time") or prev["open_time"])
+        close_time = str(payload.get("close_time") or prev["close_time"])
+        oh, om = map(int, open_time.split(":"))
+        ch, cm = map(int, close_time.split(":"))
+        if time(oh, om) >= time(ch, cm):
+            raise ValidationError(detail="La hora de apertura debe ser menor que la de cierre.")
+
+        blocked_raw = payload.get("blocked_slots")
+        blocked_slots = (
+            sorted({str(s) for s in blocked_raw if isinstance(s, str) and len(s) == 5})
+            if blocked_raw is not None
+            else prev["blocked_slots"]
+        )
+        note = str(payload.get("note")) if payload.get("note") is not None else prev["note"]
+
+        tenant.setdefault("calendar_overrides", {})[target_iso] = {
+            "is_open": is_open,
+            "open_time": open_time,
+            "close_time": close_time,
+            "blocked_slots": blocked_slots,
+            "note": note.strip(),
+        }
+        self.audit_ledger.append(
+            tenant_id=UUID(tenant["tenant_id"]),
+            actor_id=tenant["owner_name"],
+            actor_role="SALON_ADMIN",
+            action="OWNER_CALENDAR_UPDATED",
+            resource=f"tenant:{tenant['slug']}/cal:{target_iso}",
+            details={"is_open": is_open, "blocked_slots_count": len(blocked_slots)},
+        )
+        self._save()
+        return self.get_owner_calendar(slug, target_iso)
 
     def create_professional(self, slug: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         tenant = self.get_tenant_or_404(slug)
@@ -1831,6 +2204,200 @@ class MultiTenantStudioStore:
         )
         self._save()
         return msg
+
+    def create_client_schedule_request(
+        self, slug: str, token: Optional[str], payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        tenant, client = self._require_client_session(slug, token)
+        service_ids = payload.get("service_ids") or []
+        services_by_id = {s["id"]: s for s in tenant["services"]}
+        selected = [services_by_id[sid] for sid in service_ids if sid in services_by_id]
+        if not selected:
+            raise ValidationError(detail="Selecciona al menos un servicio válido para solicitar un acuerdo.")
+
+        clean_msg = (payload.get("message") or "").strip()
+        if not clean_msg:
+            raise ValidationError(detail="Cuéntale a la dueña qué horario te sirve.")
+
+        vertical_code = selected[0]["vertical_code"]
+        if vertical_code == "SKIN_STUDIO":
+            self.dlp_filter.validate_or_raise(clean_msg, field_name="message")
+
+        extra_min = max(0, int(payload.get("extra_minutes") or 0))
+        extra_cop = max(0, int(payload.get("extra_price_cop") or 0))
+        total_work = sum(s["work_duration_min"] for s in selected) + extra_min
+        total_int = sum(s["price_cop"] for s in selected) + extra_cop
+
+        pro_id = payload.get("professional_id") or "ANY"
+        pro_obj = next(
+            (p for p in tenant["professionals"] if pro_id != "ANY" and p["id"] == pro_id),
+            tenant["professionals"][0],
+        )
+        now_iso = _now_bogota().isoformat()
+        reqs = tenant.setdefault("schedule_requests", [])
+        item = {
+            "id": f"sreq-{uuid4().hex[:8]}",
+            "code": f"AC-{101 + len(reqs)}",
+            "status": "OPEN",
+            "client_id": client["client_id"],
+            "client_name": client["full_name"],
+            "client_phone": client["phone_e164"],
+            "requested_date": str(payload.get("requested_date") or _today_bogota().isoformat()),
+            "preferred_time_hint": str(payload.get("preferred_time_hint") or "").strip(),
+            "service_ids": [s["id"] for s in selected],
+            "service_names": [s["name"] for s in selected],
+            "vertical_code": vertical_code,
+            "total_work_min": total_work,
+            "extra_minutes": extra_min,
+            "extra_price_cop": extra_cop,
+            "total_price_cop": total_int,
+            "professional_id": pro_obj["id"],
+            "professional_name": pro_obj["display_name"],
+            "design_brief": payload.get("design_brief"),
+            "appointment_id": None,
+            "appointment_code": None,
+            "messages": [
+                {
+                    "id": f"msg-{uuid4().hex[:8]}",
+                    "sender_role": "CLIENT",
+                    "sender_name": client["full_name"],
+                    "body": clean_msg,
+                    "created_at": now_iso,
+                }
+            ],
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+        reqs.append(item)
+        self.audit_ledger.append(
+            tenant_id=UUID(tenant["tenant_id"]),
+            actor_id=client["client_id"],
+            actor_role="CLIENT",
+            action="SCHEDULE_AGREEMENT_OPENED",
+            resource=f"tenant:{tenant['slug']}/sreq:{item['code']}",
+            details={"requested_date": item["requested_date"]},
+        )
+        self._save()
+        return item
+
+    def get_client_schedule_requests(self, slug: str, token: Optional[str]) -> List[Dict[str, Any]]:
+        tenant, client = self._require_client_session(slug, token)
+        items = [
+            r for r in tenant.get("schedule_requests", [])
+            if r.get("client_id") == client["client_id"]
+        ]
+        return list(reversed(items))
+
+    def post_schedule_request_message(
+        self, slug: str, req_id: str, sender_role: str, body: str, token: Optional[str] = None
+    ) -> Dict[str, Any]:
+        clean_body = (body or "").strip()
+        if not clean_body:
+            raise ValidationError(detail="El mensaje no puede estar vacío.")
+
+        if sender_role == "CLIENT":
+            tenant, client = self._require_client_session(slug, token)
+            req = next(
+                (r for r in tenant.get("schedule_requests", []) if r["id"] == req_id and r.get("client_id") == client["client_id"]),
+                None,
+            )
+            if not req:
+                raise CrossTenantAccessError(resource_type="Acuerdo Horario", resource_id=req_id)
+            sender_name = client["full_name"]
+            actor_id = client["client_id"]
+        else:
+            tenant = self.get_tenant_or_404(slug)
+            req = next((r for r in tenant.get("schedule_requests", []) if r["id"] == req_id), None)
+            if not req:
+                raise CrossTenantAccessError(resource_type="Acuerdo Horario", resource_id=req_id)
+            sender_name = tenant["brand_name"]
+            actor_id = tenant["owner_name"]
+
+        if req.get("vertical_code") == "SKIN_STUDIO":
+            self.dlp_filter.validate_or_raise(clean_body, field_name="body")
+
+        now_iso = _now_bogota().isoformat()
+        msg = {
+            "id": f"msg-{uuid4().hex[:8]}",
+            "sender_role": sender_role,
+            "sender_name": sender_name,
+            "body": clean_body,
+            "created_at": now_iso,
+        }
+        req.setdefault("messages", []).append(msg)
+        req["updated_at"] = now_iso
+        self.audit_ledger.append(
+            tenant_id=UUID(tenant["tenant_id"]),
+            actor_id=actor_id,
+            actor_role=sender_role,
+            action="SCHEDULE_AGREEMENT_MESSAGE",
+            resource=f"tenant:{tenant['slug']}/sreq:{req['code']}",
+            details={"sender_role": sender_role},
+        )
+        self._save()
+        return msg
+
+    def confirm_schedule_request_as_appointment(
+        self, slug: str, req_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        tenant = self.get_tenant_or_404(slug)
+        req = next((r for r in tenant.get("schedule_requests", []) if r["id"] == req_id), None)
+        if not req:
+            raise CrossTenantAccessError(resource_type="Acuerdo Horario", resource_id=req_id)
+        if req.get("status") == "CONFIRMED" and req.get("appointment_id"):
+            raise ValidationError(detail="Este acuerdo ya tiene una cita confirmada.")
+
+        agreed_date = str(payload["date"])
+        agreed_time = str(payload["start_time"])
+        pro_id = str(payload.get("professional_id") or req.get("professional_id") or "ANY")
+        owner_note = str(payload.get("owner_note") or "").strip()
+
+        apt = self.create_appointment(
+            slug,
+            {
+                "date": agreed_date,
+                "start_time": agreed_time,
+                "service_ids": req["service_ids"],
+                "professional_id": pro_id,
+                "client_id": req["client_id"],
+                "client_name": req["client_name"],
+                "client_phone": req["client_phone"],
+                "payment_method": "EN_SEDE",
+                "design_brief": req.get("design_brief"),
+                "extra_minutes": req.get("extra_minutes", 0),
+                "extra_price_cop": req.get("extra_price_cop", 0),
+                "needs_tech_validation": False,
+                "notes": owner_note or f"Acuerdo de horario {req['code']} confirmado en la app.",
+            },
+            allow_owner_override=True,
+        )
+
+        now_iso = _now_bogota().isoformat()
+        confirm_msg = {
+            "id": f"msg-{uuid4().hex[:8]}",
+            "sender_role": "SALON",
+            "sender_name": tenant["brand_name"],
+            "body": (
+                f"¡Acuerdo confirmado! Agendamos tu cita {apt['code']} para el {agreed_date} a las {agreed_time}."
+                + (f" Nota: {owner_note}" if owner_note else "")
+            ),
+            "created_at": now_iso,
+        }
+        req["status"] = "CONFIRMED"
+        req["appointment_id"] = apt["id"]
+        req["appointment_code"] = apt["code"]
+        req["updated_at"] = now_iso
+        req.setdefault("messages", []).append(confirm_msg)
+        self.audit_ledger.append(
+            tenant_id=UUID(tenant["tenant_id"]),
+            actor_id=tenant["owner_name"],
+            actor_role="SALON_ADMIN",
+            action="SCHEDULE_AGREEMENT_CONFIRMED",
+            resource=f"tenant:{tenant['slug']}/sreq:{req['code']}",
+            details={"appointment_code": apt["code"], "date": agreed_date, "start_time": agreed_time},
+        )
+        self._save()
+        return {"schedule_request": req, "appointment": apt}
 
     def file_client_arco(
         self, slug: str, token: Optional[str], request_type: str, reason: str = ""

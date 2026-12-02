@@ -6,6 +6,8 @@ import type {
   BootstrapPayload,
   ClientProfile,
   HdQuotaStatus,
+  OwnerCalendarResponse,
+  ScheduleRequestItem,
 } from './types';
 
 function getOrCreateVisitorId(): string {
@@ -162,6 +164,57 @@ export function postClientMessage(
 ): Promise<AppointmentMessage> {
   return apiJson(
     `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/appointments/${encodeURIComponent(appointmentId)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+    token
+  );
+}
+
+export function createClientScheduleRequest(
+  slug: string,
+  token: string,
+  payload: {
+    requested_date: string;
+    preferred_time_hint?: string;
+    service_ids: string[];
+    professional_id?: string;
+    extra_minutes?: number;
+    extra_price_cop?: number;
+    design_brief?: Record<string, unknown>;
+    message: string;
+  }
+): Promise<ScheduleRequestItem> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/schedule-requests`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function fetchClientScheduleRequests(
+  slug: string,
+  token: string
+): Promise<{ schedule_requests: ScheduleRequestItem[] }> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/schedule-requests`,
+    {},
+    token
+  );
+}
+
+export function postClientScheduleMessage(
+  slug: string,
+  token: string,
+  reqId: string,
+  body: string
+): Promise<AppointmentMessage> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/schedule-requests/${encodeURIComponent(reqId)}/messages`,
     {
       method: 'POST',
       body: JSON.stringify({ body }),
@@ -367,6 +420,53 @@ export function deleteService(slug: string, serviceId: string): Promise<any> {
     method: 'DELETE',
     headers: roleHeaders(slug),
   });
+}
+
+export function updateService(
+  slug: string,
+  serviceId: string,
+  payload: { name?: string; description?: string; price_cop?: number; work_duration_min?: number; cleanup_buffer_min?: number }
+): Promise<any> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/services/${encodeURIComponent(serviceId)}`, {
+    method: 'PUT',
+    headers: roleHeaders(slug),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchOwnerCalendar(slug: string, date: string): Promise<OwnerCalendarResponse> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/calendar?date=${encodeURIComponent(date)}`, {
+    headers: roleHeaders(slug),
+  });
+}
+
+export function updateOwnerCalendar(
+  slug: string,
+  payload: { date: string; is_open?: boolean; open_time?: string; close_time?: string; blocked_slots?: string[]; note?: string }
+): Promise<OwnerCalendarResponse> {
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/calendar`, {
+    method: 'PUT',
+    headers: roleHeaders(slug),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendAdminScheduleMessage(slug: string, reqId: string, body: string): Promise<AppointmentMessage> {
+  return apiJson(
+    `/api/v1/admin/tenants/${encodeURIComponent(slug)}/schedule-requests/${encodeURIComponent(reqId)}/messages`,
+    { method: 'POST', headers: roleHeaders(slug), body: JSON.stringify({ body }) }
+  );
+}
+
+export function confirmAdminScheduleRequest(
+  slug: string,
+  reqId: string,
+  payload: { date: string; start_time: string; professional_id?: string; owner_note?: string }
+): Promise<{ schedule_request: ScheduleRequestItem; appointment: AppointmentRecord }> {
+  return apiJson(
+    `/api/v1/admin/tenants/${encodeURIComponent(slug)}/schedule-requests/${encodeURIComponent(reqId)}/confirm`,
+    { method: 'POST', headers: roleHeaders(slug), body: JSON.stringify(payload) }
+  );
 }
 
 export function createProfessional(slug: string, payload: Record<string, unknown>): Promise<any> {

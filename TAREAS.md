@@ -166,3 +166,15 @@
 | **TASK-81** | `REQ-23` | `pilot_api` (`router/store`) | Separación estricta RBAC 3 roles: `POST /superadmin/auth` (`X-Superadmin-Token`), bloqueo de `/tenants` sin Superadmin, bloqueo de `/admin/tenants/{slug}/*` sin `X-Admin-Token` válido del salón (o Superadmin), omisión de `all_tenants` para Dueño y endpoint de cambio de PIN del local. | `VERIFY-V32-03..04` | `done` |
 | **TASK-82** | `REQ-23` | `experience_web` | Actualizar `visionEngine.ts`, `StudioTab.tsx`, `BookingTab.tsx`, `DesignFinderSheet.tsx` (`Manos/Pies` + fondo blanco limpio + snapshot limpio a Admin), aislar `AdminApp.tsx` (PIN dueño, cero switcher/creación para dueño) y gatear `PortalLauncher.tsx` como consola Superadmin (`Adamo`). | `VERIFY-V32-05` | `done` |
 | **TASK-83** | `REQ-23` | `qa` + `docker` | Certificar `verificar.py`, Playwright `360x800` (Cliente aislado / Dueño aislado / Adamo Superadmin + Uñas Manos/Pies), `docker build` y push a GitHub/Render. | `VERIFY-V32-06` | `done` |
+
+---
+
+## Fase 18: Editor de Calendario del Dueño, Disponibilidad Inteligente y Acuerdos In-App v3.3
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-84** | `REQ-24` | `SPEC` + `TAREAS` | Formalizar `SPEC.md` `v3.3.0` (`CU-25`, `REQ-24`) para editor calendario, franjas inteligentes y negociación de horarios In-App. | `STATIC-01..04` | `done` |
+| **TASK-85** | `REQ-24` | `pilot_api` (`store`) | Añadir `calendar_overrides` por fecha (cerrar/abrir día, horario del día, bloques manuales por franja), cálculo estricto con `total_work + cleanup_buffer` sin huecos imposibles, filtro de hora actual para hoy y `smart_suggestions` (`recommended_slot` + próximos días). | `VERIFY-V33-01` | `done` |
+| **TASK-86** | `REQ-24` | `pilot_api` (`store/router`) | Añadir edición de servicios (`PUT /admin/tenants/{slug}/services/{id}`), gestión de calendario (`GET/PUT /admin/tenants/{slug}/calendar`) y motor de **Acuerdos de Horario** (`/schedule-requests` + chat + confirmación directa de cita). | `VERIFY-V33-02..03` | `done` |
+| **TASK-87** | `REQ-24` | `experience_web` (`AdminApp`) | Construir pestaña **Calendario** en `AdminApp` (grilla interactiva de franjas para habilitar/deshabilitar espacios en 1 toque, abrir/cerrar día, editar tiempos de servicio y responder/confirmar acuerdos de horario). | `VERIFY-V33-04` | `done` |
+| **TASK-88** | `REQ-24` | `experience_web` (`BookingTab/AppointmentsTab`) | Mostrar **Sugerencia Inteligente de Espacio** en `BookingTab` + modal/flujo In-App **"Hablar con el salón para acordar horario"** y seguimiento en vivo dentro de `AppointmentsTab`. | `VERIFY-V33-04` | `done` |
+| **TASK-89** | `REQ-24` | `qa` + `docker` | Agregar pruebas unitarias (hueco `14:30` bloqueado con cita `15:00`, bloqueos dueño, sugerencias y acuerdo In-App) + Playwright `360x800` + `verificar.py` + `docker build` + push a Render. | `VERIFY-V33-05` | `done` |

@@ -1,40 +1,51 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
+  Calendar,
   CalendarCheck,
   Check,
+  Clock,
   Copy,
   Eye,
   KeyRound,
+  Lock,
   LogOut,
   MessageSquare,
   Palette,
+  Pencil,
   Plus,
   Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
   X,
   ZoomIn,
 } from 'lucide-react';
 import {
   applyAdminAction,
+  confirmAdminScheduleRequest,
   createProfessional,
   createService,
   createTenant,
   deleteService,
   fetchAdminDashboard,
+  fetchOwnerCalendar,
   getOwnerToken,
   getSuperadminToken,
   sendAdminMessage,
+  sendAdminScheduleMessage,
   setOwnerToken,
   updateBrand,
+  updateOwnerCalendar,
+  updateService,
   verifyAdminPin,
 } from '../api';
+import type { OwnerCalendarResponse } from '../types';
 
-type AdminTab = 'agenda' | 'brand' | 'catalog' | 'finance';
+type AdminTab = 'agenda' | 'calendar' | 'brand' | 'catalog' | 'finance';
 
 const ALL_VERTICALS = [
   { code: 'NAIL_STUDIO', label: 'Uñas & Nail Art' },
@@ -91,10 +102,84 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
   const [showNewTenant, setShowNewTenant] = useState(false);
   const [ntForm, setNtForm] = useState({ brand_name: '', owner_name: '', municipality: 'Caldas, Antioquia', whatsapp_e164: '' });
 
+  // Editor de Calendario Dueña + Acuerdos de Horario + Edición de duración servicio
+  const [calDate, setCalDate] = useState('');
+  const [calData, setCalData] = useState<OwnerCalendarResponse | null>(null);
+  const [loadingCal, setLoadingCal] = useState(false);
+  const [savingCal, setSavingCal] = useState(false);
+  const [reqMsgDrafts, setReqMsgDrafts] = useState<Record<string, string>>({});
+  const [reqConfirmDrafts, setReqConfirmDrafts] = useState<Record<string, { date: string; start_time: string; note: string }>>({});
+  const [editSrvId, setEditSrvId] = useState<string | null>(null);
+  const [editSrvDraft, setEditSrvDraft] = useState<{ name: string; price_cop: number; work_duration_min: number; cleanup_buffer_min: number }>({
+    name: '',
+    price_cop: 50000,
+    work_duration_min: 50,
+    cleanup_buffer_min: 10,
+  });
+
   function notify(msg: string) {
     setToast(msg);
     window.clearTimeout((window as any).__admToastT);
     (window as any).__admToastT = window.setTimeout(() => setToast(null), 3200);
+  }
+
+  async function loadCalendar(targetSlug: string, dateIso: string) {
+    if (!dateIso) return;
+    setLoadingCal(true);
+    try {
+      const res = await fetchOwnerCalendar(targetSlug, dateIso);
+      setCalData(res);
+    } catch (err: any) {
+      notify(err.message || 'No pudimos cargar el calendario.');
+    } finally {
+      setLoadingCal(false);
+    }
+  }
+
+  async function handleToggleSlot(slotTime: string, currentState: string) {
+    if (!calData) return;
+    if (currentState === 'BOOKED' || currentState === 'LUNCH' || currentState === 'CLOSED_HOURS') return;
+    const exists = calData.blocked_slots.includes(slotTime);
+    const nextBlocked = exists
+      ? calData.blocked_slots.filter((s) => s !== slotTime)
+      : [...calData.blocked_slots, slotTime];
+    setSavingCal(true);
+    try {
+      const updated = await updateOwnerCalendar(slug, {
+        date: calData.date,
+        is_open: calData.is_open,
+        open_time: calData.open_time,
+        close_time: calData.close_time,
+        blocked_slots: nextBlocked,
+      });
+      setCalData(updated);
+      notify(exists ? `Espacio ${slotTime} habilitado.` : `Espacio ${slotTime} cerrado.`);
+    } catch (err: any) {
+      notify(err.message || 'No pudimos actualizar la franja.');
+    } finally {
+      setSavingCal(false);
+    }
+  }
+
+  async function handleSaveDayConfig(overrides: { is_open?: boolean; open_time?: string; close_time?: string }) {
+    if (!calData) return;
+    setSavingCal(true);
+    try {
+      const updated = await updateOwnerCalendar(slug, {
+        date: calData.date,
+        is_open: overrides.is_open ?? calData.is_open,
+        open_time: overrides.open_time ?? calData.open_time,
+        close_time: overrides.close_time ?? calData.close_time,
+        blocked_slots: calData.blocked_slots,
+      });
+      setCalData(updated);
+      await loadDash(slug);
+      notify('Calendario guardado en tiempo real.');
+    } catch (err: any) {
+      notify(err.message || 'Revisa el rango de apertura/cierre.');
+    } finally {
+      setSavingCal(false);
+    }
   }
 
   async function loadDash(targetSlug = slug) {
@@ -107,6 +192,11 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
     try {
       const data = await fetchAdminDashboard(targetSlug);
       setDash(data);
+      const initCalDate = calDate || data.today || data.upcoming_days?.[0]?.iso || '';
+      if (initCalDate && initCalDate !== calDate) setCalDate(initCalDate);
+      if (initCalDate) {
+        fetchOwnerCalendar(targetSlug, initCalDate).then(setCalData).catch(() => {});
+      }
       setNeedsOwnerPin(false);
       const t = data.tenant;
       document.documentElement.style.setProperty('--brand-primary', t.theme.primary_color || '#8B2635');
@@ -643,7 +733,273 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
           </section>
         )}
 
-        {/* TAB 2: MARCA, LOGO Y VERTICALES ACTIVAS */}
+        {/* TAB 2: CALENDARIO EDITABLE Y ACUERDOS DE HORARIO */}
+        {tab === 'calendar' && (
+          <section className="space-y-4">
+            <div className="editorial-card p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display font-semibold text-lg">Editor de Calendario y Disponibilidad</h2>
+                  <p className="text-xs text-[#78716C]">
+                    Habilita o cierra días y franjas de 30 min. El sistema solo muestra a tus clientas espacios donde quepa el tiempo completo del servicio.
+                  </p>
+                </div>
+                <input
+                  type="date"
+                  value={calDate}
+                  onChange={(e) => {
+                    setCalDate(e.target.value);
+                    loadCalendar(slug, e.target.value);
+                  }}
+                  className="min-h-[38px] px-3 rounded-xl bg-[#FAF7F4] border border-black/10 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                {(dash?.upcoming_days || []).map((d: any) => (
+                  <button
+                    key={d.iso}
+                    type="button"
+                    onClick={() => {
+                      setCalDate(d.iso);
+                      loadCalendar(slug, d.iso);
+                    }}
+                    className={`min-w-[64px] px-2.5 py-2 rounded-2xl border flex flex-col items-center shrink-0 text-xs transition-all ${
+                      calDate === d.iso
+                        ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] font-bold'
+                        : d.is_open
+                        ? 'bg-[#FAF7F4] border-black/10 text-[#1F1A18]'
+                        : 'bg-stone-100 border-stone-200 text-stone-500'
+                    }`}
+                  >
+                    <span className="text-[10px] uppercase">{d.weekday}</span>
+                    <span className="text-base font-bold leading-tight">{d.day_num}</span>
+                    <span className="text-[9px]">{d.is_open ? 'Abierto' : 'Cerrado'}</span>
+                  </button>
+                ))}
+              </div>
+
+              {loadingCal ? (
+                <div className="py-6 text-center text-xs text-[#78716C]">Cargando rejilla de horarios...</div>
+              ) : calData && (
+                <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+                  <div className="flex flex-wrap items-center gap-2 justify-between">
+                    <button
+                      type="button"
+                      disabled={savingCal}
+                      onClick={() => handleSaveDayConfig({ is_open: !calData.is_open })}
+                      className={`min-h-[40px] px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                        calData.is_open
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                      }`}
+                    >
+                      {calData.is_open ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                      {calData.is_open ? 'Día Habilitado (toca para cerrar)' : 'Día Cerrado (toca para abrir)'}
+                    </button>
+
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <label className="text-[#78716C] font-semibold">Abre</label>
+                      <input
+                        type="time"
+                        value={calData.open_time}
+                        onChange={(e) => setCalData({ ...calData, open_time: e.target.value })}
+                        className="min-h-[36px] px-2 rounded-xl bg-[#FAF7F4] border border-black/10 text-xs font-semibold"
+                      />
+                      <label className="text-[#78716C] font-semibold">Cierra</label>
+                      <input
+                        type="time"
+                        value={calData.close_time}
+                        onChange={(e) => setCalData({ ...calData, close_time: e.target.value })}
+                        className="min-h-[36px] px-2 rounded-xl bg-[#FAF7F4] border border-black/10 text-xs font-semibold"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingCal}
+                        onClick={() => handleSaveDayConfig({ open_time: calData.open_time, close_time: calData.close_time })}
+                        className="min-h-[36px] px-3 rounded-xl bg-[#1F1A18] text-white text-xs font-semibold"
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {calData.slots.map((sl) => {
+                      const isFree = sl.state === 'FREE';
+                      const isBlocked = sl.state === 'BLOCKED';
+                      const isBooked = sl.state === 'BOOKED';
+                      const cls = isBooked
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-900 cursor-default'
+                        : isBlocked
+                        ? 'bg-red-50 border-red-200 text-red-800'
+                        : isFree
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-stone-100 border-stone-200 text-stone-400 cursor-default';
+                      return (
+                        <button
+                          key={sl.time}
+                          type="button"
+                          disabled={savingCal || !['FREE', 'BLOCKED'].includes(sl.state)}
+                          onClick={() => handleToggleSlot(sl.time, sl.state)}
+                          className={`min-h-[54px] p-2 rounded-xl border text-left transition-all ${cls}`}
+                        >
+                          <div className="text-xs font-bold flex items-center justify-between">
+                            <span>{sl.label_12h}</span>
+                            {isBlocked && <Lock className="w-3 h-3" />}
+                          </div>
+                          <div className="text-[10px] truncate opacity-85">
+                            {isBooked
+                              ? `${sl.client_name || 'Cita'} (${sl.appointment_code})`
+                              : isBlocked
+                              ? 'Bloqueado'
+                              : isFree
+                              ? 'Disponible'
+                              : sl.state === 'LUNCH'
+                              ? 'Almuerzo'
+                              : 'Fuera horario'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Acuerdos de horario solicitados por clientas */}
+            <div className="editorial-card p-4 space-y-3">
+              <h3 className="font-display font-semibold text-base flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[var(--brand-primary)]" />
+                Acuerdos de Horario en la App ({(dash?.schedule_requests || []).length})
+              </h3>
+              {(dash?.schedule_requests || []).length === 0 ? (
+                <p className="text-xs text-[#78716C]">
+                  Cuando una clienta no encuentre espacio para la duración de su diseño, podrá escribirte desde Agendar para llegar a un acuerdo directo aquí.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {(dash?.schedule_requests || []).map((req: any) => {
+                    const draftConf = reqConfirmDrafts[req.id] || {
+                      date: req.requested_date || calDate || dash?.today || '',
+                      start_time: '17:00',
+                      note: '',
+                    };
+                    return (
+                      <div key={req.id} className="p-3.5 rounded-2xl bg-[#FAF7F4] border border-black/[0.07] space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-[#1F1A18]">
+                              {req.client_name} · <span className="font-normal text-[#78716C]">{req.client_phone}</span>
+                            </div>
+                            <div className="text-[11px] text-[#57534E]">
+                              {req.code} · {req.service_names.join(' + ')} ({req.total_work_min} min) · Fecha base {req.requested_date}
+                              {req.preferred_time_hint ? ` · Prefiere: ${req.preferred_time_hint}` : ''}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                              req.status === 'CONFIRMED'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {req.status === 'CONFIRMED' ? `Agendada ${req.appointment_code}` : 'Pendiente acuerdo'}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {(req.messages || []).map((m: any) => (
+                            <div key={m.id} className="text-xs text-[#3F3734]">
+                              <strong>{m.sender_role === 'SALON' ? 'Tú' : m.sender_name}:</strong> {m.body}
+                            </div>
+                          ))}
+                        </div>
+
+                        {req.status === 'OPEN' && (
+                          <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={reqMsgDrafts[req.id] || ''}
+                                onChange={(e) => setReqMsgDrafts((p) => ({ ...p, [req.id]: e.target.value }))}
+                                placeholder="Propón una hora en el chat..."
+                                className="flex-1 min-h-[38px] px-3 rounded-xl bg-white border border-black/10 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const txt = (reqMsgDrafts[req.id] || '').trim();
+                                  if (!txt) return;
+                                  try {
+                                    await sendAdminScheduleMessage(slug, req.id, txt);
+                                    setReqMsgDrafts((p) => ({ ...p, [req.id]: '' }));
+                                    await loadDash(slug);
+                                  } catch (err: any) {
+                                    notify(err.message || 'Error enviando mensaje.');
+                                  }
+                                }}
+                                className="min-w-[40px] min-h-[38px] rounded-xl bg-[#1F1A18] text-white flex items-center justify-center"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="date"
+                                value={draftConf.date}
+                                onChange={(e) =>
+                                  setReqConfirmDrafts((p) => ({
+                                    ...p,
+                                    [req.id]: { ...draftConf, date: e.target.value },
+                                  }))
+                                }
+                                className="min-h-[36px] px-2.5 rounded-xl bg-white border border-black/10 text-xs"
+                              />
+                              <input
+                                type="time"
+                                value={draftConf.start_time}
+                                onChange={(e) =>
+                                  setReqConfirmDrafts((p) => ({
+                                    ...p,
+                                    [req.id]: { ...draftConf, start_time: e.target.value },
+                                  }))
+                                }
+                                className="min-h-[36px] px-2.5 rounded-xl bg-white border border-black/10 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const res = await confirmAdminScheduleRequest(slug, req.id, {
+                                      date: draftConf.date,
+                                      start_time: draftConf.start_time,
+                                      owner_note: draftConf.note,
+                                    });
+                                    notify(`Acuerdo confirmado como cita ${res.appointment.code}.`);
+                                    await loadDash(slug);
+                                  } catch (err: any) {
+                                    notify(err.message || 'No se pudo confirmar ese horario.');
+                                  }
+                                }}
+                                className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold"
+                              >
+                                Acordar y Agendar Cita
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 3: MARCA, LOGO Y VERTICALES ACTIVAS */}
         {tab === 'brand' && (
           <form onSubmit={handleSaveBrand} className="editorial-card p-5 space-y-5">
             <div className="flex items-center gap-4">
@@ -798,27 +1154,115 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
             </form>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(dash?.services || []).map((s: any) => (
-                <div key={s.id} className="editorial-card p-3.5 flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-bold text-[#78716C]">{s.vertical_code}</span>
-                    <div className="text-sm font-semibold">{s.name}</div>
-                    <div className="text-xs text-[var(--brand-primary)] font-bold">
-                      $ {Number(s.price_cop).toLocaleString('es-CO')} · {s.work_duration_min} min
-                    </div>
+              {(dash?.services || []).map((s: any) => {
+                const isEditing = editSrvId === s.id;
+                return (
+                  <div key={s.id} className="editorial-card p-3.5 space-y-2.5">
+                    {!isEditing ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-bold text-[#78716C]">{s.vertical_code}</span>
+                          <div className="text-sm font-semibold">{s.name}</div>
+                          <div className="text-xs text-[var(--brand-primary)] font-bold">
+                            $ {Number(s.price_cop).toLocaleString('es-CO')} · {s.work_duration_min} min (+{s.cleanup_buffer_min}m limpieza)
+                          </div>
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditSrvId(s.id);
+                              setEditSrvDraft({
+                                name: s.name,
+                                price_cop: Number(s.price_cop),
+                                work_duration_min: Number(s.work_duration_min),
+                                cleanup_buffer_min: Number(s.cleanup_buffer_min ?? 10),
+                              });
+                            }}
+                            className="w-9 h-9 rounded-xl bg-[#FAF7F4] text-[#1F1A18] flex items-center justify-center"
+                            aria-label={`Editar ${s.name}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteService(slug, s.id);
+                              await loadDash(slug);
+                            }}
+                            className="w-9 h-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={editSrvDraft.name}
+                          onChange={(e) => setEditSrvDraft({ ...editSrvDraft, name: e.target.value })}
+                          className="w-full min-h-[36px] px-2.5 rounded-xl bg-[#FAF7F4] text-xs font-semibold"
+                        />
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div>
+                            <label className="text-[10px] text-[#78716C] block">Precio COP</label>
+                            <input
+                              type="number"
+                              value={editSrvDraft.price_cop}
+                              onChange={(e) => setEditSrvDraft({ ...editSrvDraft, price_cop: Number(e.target.value) })}
+                              className="w-full min-h-[36px] px-2 rounded-xl bg-[#FAF7F4] text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#78716C] block">Duración (m)</label>
+                            <input
+                              type="number"
+                              value={editSrvDraft.work_duration_min}
+                              onChange={(e) => setEditSrvDraft({ ...editSrvDraft, work_duration_min: Number(e.target.value) })}
+                              className="w-full min-h-[36px] px-2 rounded-xl bg-[#FAF7F4] text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#78716C] block">Limpieza (m)</label>
+                            <input
+                              type="number"
+                              value={editSrvDraft.cleanup_buffer_min}
+                              onChange={(e) => setEditSrvDraft({ ...editSrvDraft, cleanup_buffer_min: Number(e.target.value) })}
+                              className="w-full min-h-[36px] px-2 rounded-xl bg-[#FAF7F4] text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setEditSrvId(null)}
+                            className="min-h-[34px] px-3 rounded-xl bg-[#FAF7F4] text-xs font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await updateService(slug, s.id, editSrvDraft);
+                                setEditSrvId(null);
+                                notify('Tiempo y tarifa actualizados.');
+                                await loadDash(slug);
+                              } catch (err: any) {
+                                notify(err.message || 'No se pudo actualizar.');
+                              }
+                            }}
+                            className="min-h-[34px] px-3 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold"
+                          >
+                            Guardar
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteService(slug, s.id);
-                      await loadDash(slug);
-                    }}
-                    className="w-9 h-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="editorial-card p-4 space-y-2.5">
@@ -881,25 +1325,31 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
 
       {/* Bottom Navigation Admin Móvil */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-lg border-t border-black/[0.06] safe-pb">
-        <div className="max-w-4xl mx-auto grid grid-cols-4 h-16">
+        <div className="max-w-4xl mx-auto grid grid-cols-5 h-16">
           {[
-            { id: 'agenda', label: 'Agenda', Icon: CalendarCheck },
-            { id: 'brand', label: 'Marca', Icon: Palette },
-            { id: 'catalog', label: 'Catálogo', Icon: Sparkles },
-            { id: 'finance', label: 'Finanzas', Icon: BarChart3 },
-          ].map(({ id, label, Icon }) => {
+            { id: 'agenda', label: 'Agenda', Icon: CalendarCheck, badge: 0 },
+            { id: 'calendar', label: 'Calendario', Icon: Calendar, badge: metrics.open_schedule_requests_count || 0 },
+            { id: 'brand', label: 'Marca', Icon: Palette, badge: 0 },
+            { id: 'catalog', label: 'Servicios', Icon: Sparkles, badge: 0 },
+            { id: 'finance', label: 'Finanzas', Icon: BarChart3, badge: 0 },
+          ].map(({ id, label, Icon, badge }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTab(id as AdminTab)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] ${
                   active ? 'text-[var(--brand-primary)] font-bold' : 'text-[#78716C]'
                 }`}
               >
                 <Icon className="w-5 h-5" strokeWidth={active ? 2.2 : 1.7} />
-                <span className="text-[11px]">{label}</span>
+                {badge > 0 && (
+                  <span className="absolute top-1.5 right-4 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">
+                    {badge}
+                  </span>
+                )}
+                <span className="text-[10px]">{label}</span>
               </button>
             );
           })}

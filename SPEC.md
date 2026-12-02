@@ -2,7 +2,7 @@
 
 **Proyecto:** BEAUTY INTELLIGENCE — Ecosistema SaaS Multiempresa, Multisucursal y Multivertical de Belleza  
 **Nivel de Rigor:** `N3: Producción Crítica` (Dinero, pagos, datos personales/biométricos Colombia, alta concurrencia)  
-**Versión de la Spec:** `3.2.0`  
+**Versión de la Spec:** `3.3.0`  
 **Fecha:** `2026-12-02`  
 **Arquitecto SDD Responsable:** `Director_Arquitecto_Especificaciones` (Consolidado tras aprobación ejecutiva del Documento Maestro v2.0)  
 **Mercado Inicial:** Colombia (`COP`, `America/Bogota`, `TRM Ref. $3.498,46 COP/USD`)  
@@ -148,6 +148,11 @@ El sistema prohíbe microservicios prematuros (`ADR-01`) y `JOIN` SQL cruzados e
 * **Cuando** 1) la clienta sube o toma foto y se ejecuta `POST /api/v1/public/designs/isolate-studio-backdrop` (`Smart Subject Crop` + `fal-ai/birefnet/v2` ZDR o vignette estudio fallback), 2) selecciona dentro de `Uñas` la sub-sección **`Manos (Manicure)`** o **`Pies (Pedicure)`** con sus propias plantillas y foto aislada, o 3) un actor entra por su portal respectivo.
 * **Entonces** la imagen que ve la clienta y la que recibe el profesional en Agenda muestra **únicamente el sujeto limpio sobre fondo blanco editorial (`#FAFAFA`)** sin objetos laterales; **`Pies`** posee sus propios estilos curados (`12+`), formas/largos y prompt pedicure; la vista **Clienta** (`/s/{slug}`) carece de enlaces o UI de administración; el **Dueño** (`/s/{slug}/admin`) se autentica con su **PIN del salón** (`X-Admin-Token`) y ve exclusivamente su propio local (cero lista `all_tenants`, cero creación de locales); y únicamente **Adamo** (`X-Superadmin-Token`) gestiona todos los locales, crea salones y audita en modo pruebas.
 
+### `CU-25`: Editor de Calendario del Dueño, Disponibilidad Inteligente por Duración Real y Negociación In-App de Horarios
+* **Dado que** los servicios tienen tiempos asegurados (`work_duration_min` + `cleanup_buffer_min` + extras del diseño) y el **Dueño del Local** configura su calendario día a día desde `/s/{slug}/admin`.
+* **Cuando** 1) la dueña abre/cierra días o habilita/deshabilita franjas específicas en la grilla horaria (`PUT /admin/tenants/{slug}/calendar`) o ajusta duraciones de servicio (`PUT /admin/tenants/{slug}/services/{id}`), 2) una clienta consulta horarios en un día donde una cita o bloqueo cercano deja un hueco menor al tiempo total del servicio (ej. cita/bloqueo a las `15:00` y consulta `14:30` con trabajo `> 30 min`), o 3) ningún horario sugerido le sirve y desea acordar otro espacio con la dueña.
+* **Entonces** el motor de disponibilidad bloquea estrictamente cualquier franja donde el trabajo completo (`+ cleanup_buffer_min`) no quepa antes del siguiente bloqueo o cierre de turno, sugiere automáticamente los primeros espacios viables (`recommended_slot` y `next_days_suggestions` en otros días), y habilita dentro de la app un hilo de **Acuerdo de Horario** (`/schedule-requests`) para que clienta y dueña conversen en vivo y la dueña confirme la cita acordada directo a la agenda.
+
 ---
 
 ## 4. Contratos Técnicos, Vetos y Requisitos No Funcionales (RNF)
@@ -200,6 +205,7 @@ Ningún desarrollador inventa nombres de campos, códigos de error ni atributos 
 | **REQ-21** | Estudio **100% AI-First** (`v3.0`): preservación exacta de proporción original + zoom detalle `1x–3x`, cero stickers 2D sobre fotos reales, cámara con enfoque Laplaciano nítido + auto-captura sin silueta rígida, buscador nutrido `24+` estilos + alimentador `POST /designs/generate-ai` (`fal-ai/flux/schnell`), y edición Cloud 2-etapas (`VLM` + `Nano Banana Pro` imagen única con `aspect_ratio` bloqueado) | `CU-22` | `pilot_api` + `experience_web` | `VETO-03/04/05`, `ADR-10` | `TASK-68..72` | `VERIFY-V30-01..05` |
 | **REQ-22** | Flujo Unificado **Foto → Configurar Diseño/Forma/Tamaño/Color → 1 Disparo IA** en 5 verticales (`Uñas`, `Cejas`, `Pestañas`, `Cabello`, `Barbería`), plantillas profesionales con SVGs anatómicos por vertical sin ruptura Pillow, y cupo FinOps **3 pruebas IA / usuario / 15 días** | `CU-23` | `ai_engine` + `pilot_api` + `experience_web` + `CONTRATOS` | `VETO-03/04/05`, `FIN-01`, `ADR-10` | `TASK-73..77` | `VERIFY-V31-01..05` |
 | **REQ-23** | **Fondo Blanco Estudio (`#FAFAFA`) + Smart Crop** (`isolate-studio-backdrop`), sub-secciones **`Uñas: Manos vs Pies`** con plantillas pedicure dedicadas, y **Aislamiento Estricto 3 Roles** (`Cliente /s/{slug}`, `Dueño /s/{slug}/admin` con `X-Admin-Token`, `Adamo /` con `X-Superadmin-Token`) | `CU-24` | `pilot_api` + `experience_web` + `CONTRATOS` | `VETO-01/03/05`, `ADR-10/11` | `TASK-78..83` | `VERIFY-V32-01..06` |
+| **REQ-24** | **Editor de Calendario del Dueño** (`habilitar/deshabilitar franjas, días y editar duraciones`), cálculo estricto de huecos por duración + bioseguridad, **sugerencias inteligentes** y **Acuerdo de Horario In-App Cliente↔Dueña** (`/schedule-requests`) | `CU-25` | `booking_ops` + `pilot_api` + `experience_web` | `OPS-MVP-01/07`, `VETO-01/06`, `ADR-07` | `TASK-84..89` | `VERIFY-V33-01..05` |
 
 ---
 

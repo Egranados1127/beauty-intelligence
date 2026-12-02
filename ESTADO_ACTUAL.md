@@ -6,14 +6,14 @@
 |---|---|
 | Proyecto | BEAUTY INTELLIGENCE — SaaS multimódulo, multiempresa, multisucursal, multivertical |
 | Mercado inicial | Colombia (COP, America/Bogota) |
-| Nivel | N3 — Producción Crítica (**Fases 4 a 17 Construcción: `TASK-01..83` COMPLETADAS AL 100%**) |
-| Fase brief | Fases 4 a 17 ejecutadas activamente (`TASK-01..83` DONE) |
-| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Fondo Blanco Estudio, Manos/Pies y Separación 3 Roles v3.2 (`5/5 static`, `23/23 contracts`, `37/37 unit` [94 pytest] + Playwright `360x800` + Docker OK)** |
+| Nivel | N3 — Producción Crítica (**Fases 4 a 18 Construcción: `TASK-01..89` COMPLETADAS AL 100%**) |
+| Fase brief | Fases 4 a 18 ejecutadas activamente (`TASK-01..89` DONE) |
+| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Calendario Editable Dueño, Disponibilidad Inteligente por Duración y Acuerdos In-App v3.3 (`5/5 static`, `23/23 contracts`, `unit` + Playwright `360x800` + Docker OK)** |
 | Lanzador real | [`03_Despliegue/iniciar_beauty_intelligence.bat`](03_Despliegue/iniciar_beauty_intelligence.bat) (local `:8000`) + **Cloud HTTPS Permanente:** `https://github.com/Egranados1127/beauty-intelligence` → Render Docker (`render.yaml`) |
-| SPEC.md | [`SPEC.md`](SPEC.md) (v3.2.0 — N3, `REQ-01..23`, `CU-01..24`) |
-| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..83` `done`: 83/83 tareas completas) |
+| SPEC.md | [`SPEC.md`](SPEC.md) (v3.3.0 — N3, `REQ-01..24`, `CU-01..25`) |
+| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..89` `done`: 89/89 tareas completas) |
 | CONTRATOS/ | [`CONTRATOS/`](CONTRATOS/) (OpenAPI 3.1, AsyncAPI CloudEvents, SQL 11 schemas FORCE RLS, 6 Vertical Manifests 2020-12, AI FinOps Quotas, BI `K1..K11`, Compliance CO) |
-| verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 94 pytest] activos; `exit_code=0`) |
+| verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 95 pytest] activos; `exit_code=0`) |
 
 ## Estructura de carpetas
 
@@ -75,3 +75,7 @@
   1. **Fondo Blanco Estudio (`design_search.py` + `visionEngine.ts` + `StudioTab.tsx`):** Recorte inteligente automático sobre landmarks + endpoint `POST /api/v1/public/designs/isolate-studio-backdrop` (`fal-ai/birefnet/v2` ZDR o viñeta `#FAFAFA`), garantizando que tanto al usuario como al profesional (`BookingTab` snapshot limpio) solo llegue el sujeto centrado sobre blanco estudio limpio sin objetos de fondo.
   2. **`Uñas: Manos vs Pies (Pedicure)` (`studio_catalog.py` + `design_search.py` + `hd_tryon.py` + `nail_studio.v1.json`):** Sub-pestañas `✋ Manos` y `🦶 Pies` con foto aislada independiente (`hand` vs `foot`), formas/largos/diseños de pedicure, ilustración `_svg_foot_editorial_card` (`12+` plantillas) y prompt pedicure dedicado.
   3. **Separación Estrica 3 Roles (`store.py` + `router.py` + `AdminApp.tsx` + `PortalLauncher.tsx`):** **Clienta** (`/s/{slug}`, enlace WhatsApp sin acceso ni enlaces a administración); **Dueño del Local** (`/s/{slug}/admin`, acceso por PIN privado con `X-Admin-Token` HMAC, `all_tenants` oculto y cero selector/creación de otros salones, bloqueo `404` anti-salto); y **Superadmin Adamo** (`/` y `/superadmin` protegido con `BEAUTY_SUPERADMIN_PIN` default `ADAMO-2026` y `X-Superadmin-Token` para pruebas y creación global). Verificado: `5/5 static`, `23/23 contracts`, `37/37 unit` (**94 tests pytest**), Playwright `360×800` y `docker build -t beauty-intelligence:v32 .`.
+- 2026-12-02 — **Editor de Calendario del Dueño, Disponibilidad Inteligente por Duración y Acuerdos de Horario In-App v3.3 CERTIFICADO**:
+  1. **Editor de Calendario & Tiempos (`AdminApp.tsx` + `store.py` + `router.py`):** Nueva pestaña `Calendario` para Dueña (habilitar/cerrar días completos, ajustar hora de apertura/cierre y bloquear/desbloquear franjas de 30 min en 1 toque via `GET/PUT /admin/tenants/{slug}/calendar`), además de edición inline de duración, tiempo de limpieza y tarifa por servicio (`PUT /admin/tenants/{slug}/services/{id}`).
+  2. **Motor de Franjas Inteligente (`store.py` -> `get_availability` & `_build_solver`):** Incorpora bloqueos del dueño, hora actual en `America/Bogota` (`_now_bogota`) y cálculo exacto `total_work_min + cleanup_buffer_min` para jamás habilitar huecos cortos que choquen con la siguiente cita o bloqueo (ej. cita `15:00` oculta `14:30` cuando el servicio excede `30` min), retornando `smart_suggestions` (mejor espacio disponible, contador de franjas descartadas por duración y hasta 3 próximos días con cabida completa).
+  3. **Acuerdo Directo In-App Cliente ↔ Dueña (`BookingTab.tsx` + `AppointmentsTab.tsx` + `AdminApp.tsx` + `store.py`):** Cero redirecciones externas; la clienta envía solicitud de acuerdo con franja preferida (`POST /public/tenants/{slug}/schedule-requests`), conversa en vivo en `Mis Citas` y la dueña confirma con 1 clic (`Acordar y Agendar Cita` -> `POST /admin/tenants/{slug}/schedule-requests/{id}/confirm`) creando la cita `CONFIRMED` sin colisiones. Verificado: `tsc --noEmit`, `vite build`, `verificar.py` (`5/5 static`, `23/23 contracts`, `37/37 unit`), Playwright `360×800` y `docker build -t beauty-intelligence:v33 .`.

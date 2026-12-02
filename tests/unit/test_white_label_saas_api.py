@@ -700,3 +700,169 @@ def test_v32_three_role_separation_studio_backdrop_and_pedicure(isolated_client:
     )
     assert pies_hd.status_code == 200
 
+
+def test_v33_owner_calendar_duration_aware_slots_and_schedule_agreement(
+    isolated_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from datetime import datetime
+    import src.pilot_api.store as store_mod
+
+    slug = "deicy-yuliana"
+    own_hdr = _owner_headers(isolated_client, slug)
+    target_date = _next_business_day_iso()
+    target_d = date.fromisoformat(target_date)
+
+    # 1. Dueña ajusta duración del primer servicio a 50 min (+10 min limpieza = 60 min total)
+    dash = isolated_client.get(f"/api/v1/admin/tenants/{slug}/dashboard", headers=own_hdr).json()
+    srv_long = dash["services"][0]
+    upd_srv = isolated_client.put(
+        f"/api/v1/admin/tenants/{slug}/services/{srv_long['id']}",
+        headers=own_hdr,
+        json={"work_duration_min": 50, "cleanup_buffer_min": 10},
+    )
+    assert upd_srv.status_code == 200
+    assert upd_srv.json()["work_duration_min"] == 50
+
+    # Crear servicio rápido (20m + 10m cleanup = 30m exactos) para probar contraste de tiempos en el mismo día
+    fast_srv = isolated_client.post(
+        f"/api/v1/admin/tenants/{slug}/services",
+        headers=own_hdr,
+        json={
+            "vertical_code": "NAIL_STUDIO",
+            "name": "Retoque Express 20m",
+            "price_cop": 22000,
+            "work_duration_min": 20,
+            "cleanup_buffer_min": 10,
+        },
+    )
+    assert fast_srv.status_code == 201
+    fast_srv_id = fast_srv.json()["id"]
+
+    # 2. Dueña edita calendario: bloquea 10:00 -> desaparece de disponibilidad -> vuelve a habilitar
+    cal_put = isolated_client.put(
+        f"/api/v1/admin/tenants/{slug}/calendar",
+        headers=own_hdr,
+        json={"date": target_date, "is_open": True, "open_time": "08:00", "close_time": "19:00", "blocked_slots": ["10:00"]},
+    )
+    assert cal_put.status_code == 200
+    assert any(s["time"] == "10:00" and s["state"] == "BLOCKED" for s in cal_put.json()["slots"])
+
+    av_blocked = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/availability",
+        json={"date": target_date, "service_ids": [srv_long["id"]]},
+    ).json()
+    assert all(s["start_time"] != "10:00" for s in av_blocked["slots"])
+
+    isolated_client.put(
+        f"/api/v1/admin/tenants/{slug}/calendar",
+        headers=own_hdr,
+        json={"date": target_date, "is_open": True, "open_time": "08:00", "close_time": "19:00", "blocked_slots": []},
+    )
+
+    # 3. Cita a las 15:00 + reloj simulado a las 14:30 -> servicio >30 min NO ve 14:30; servicio <=30m SÍ ve 14:30
+    reg_a = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/clients/register",
+        json={"full_name": "Camila Horario", "phone_e164": "3005559988", "client_pin": "1234", "accept_ley1581": True},
+    )
+    assert reg_a.status_code == 201
+    tok_a = reg_a.json()["client_session_token"]
+
+    apt_3pm = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/appointments",
+        headers={"X-Client-Token": tok_a},
+        json={
+            "date": target_date,
+            "start_time": "15:00",
+            "service_ids": [srv_long["id"]],
+            "client_name": "Camila Horario",
+            "client_phone": "3005559988",
+        },
+    )
+    assert apt_3pm.status_code == 201
+
+    monkeypatch.setattr(
+        store_mod,
+        "_now_bogota",
+        lambda: datetime(target_d.year, target_d.month, target_d.day, 14, 30, tzinfo=store_mod.COLOMBIA_TZ),
+    )
+
+    av_long = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/availability",
+        json={"date": target_date, "service_ids": [srv_long["id"]]},
+    ).json()
+    long_times = [s["start_time"] for s in av_long["slots"]]
+    assert "14:30" not in long_times, "14:30 no cabe cuando a las 15:00 hay cita y el trabajo dura >30 min"
+    assert av_long["smart_suggestions"]["blocked_by_duration_count"] >= 1
+    assert av_long["smart_suggestions"]["recommended_slot"] is not None
+    assert av_long["smart_suggestions"]["recommended_slot"]["start_time"] >= "16:00"
+
+    av_fast = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/availability",
+        json={"date": target_date, "service_ids": [fast_srv_id]},
+    ).json()
+    assert "14:30" in [s["start_time"] for s in av_fast["slots"]]
+
+    # 4. Flujo completo de Acuerdo de Horario In-App Cliente <-> Dueña y Confirmación 1-Clic
+    sreq = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/schedule-requests",
+        headers={"X-Client-Token": tok_a},
+        json={
+            "requested_date": target_date,
+            "preferred_time_hint": "Hoy 6:30 PM",
+            "service_ids": [srv_long["id"]],
+            "message": "No alcanzo a llegar temprano, ¿me atiendes a las 6:30 PM por favor?",
+        },
+    )
+    assert sreq.status_code == 201
+    req_id = sreq.json()["id"]
+
+    reply_owner = isolated_client.post(
+        f"/api/v1/admin/tenants/{slug}/schedule-requests/{req_id}/messages",
+        headers=own_hdr,
+        json={"body": "¡Claro que sí Camila! Te abro un espacio especial a las 6:30 PM."},
+    )
+    assert reply_owner.status_code == 201
+
+    confirm_req = isolated_client.post(
+        f"/api/v1/admin/tenants/{slug}/schedule-requests/{req_id}/confirm",
+        headers=own_hdr,
+        json={"date": target_date, "start_time": "18:30", "owner_note": "Acordado 6:30 PM en la app."},
+    )
+    assert confirm_req.status_code == 200
+    assert confirm_req.json()["schedule_request"]["status"] == "CONFIRMED"
+    assert confirm_req.json()["appointment"]["start_time"] == "18:30"
+
+    my_reqs = isolated_client.get(
+        f"/api/v1/public/tenants/{slug}/clients/me/schedule-requests",
+        headers={"X-Client-Token": tok_a},
+    )
+    assert my_reqs.status_code == 200
+    assert my_reqs.json()["schedule_requests"][0]["status"] == "CONFIRMED"
+    assert len(my_reqs.json()["schedule_requests"][0]["messages"]) == 3
+
+    # 5. Bloqueo DLP en mensajes de acuerdo para vertical SKIN_STUDIO (HTTP 422)
+    skin_srv = next((s for s in dash["services"] if s["vertical_code"] == "SKIN_STUDIO"), None)
+    if skin_srv is None:
+        skin_srv = isolated_client.post(
+            f"/api/v1/admin/tenants/{slug}/services",
+            headers=own_hdr,
+            json={
+                "vertical_code": "SKIN_STUDIO",
+                "name": "Limpieza Facial Hidratante",
+                "price_cop": 90000,
+                "work_duration_min": 45,
+                "cleanup_buffer_min": 15,
+            },
+        ).json()
+    dlp_req = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/schedule-requests",
+        headers={"X-Client-Token": tok_a},
+        json={
+            "requested_date": target_date,
+            "service_ids": [skin_srv["id"]],
+            "message": "Quiero botox facial hoy a las 6pm",
+        },
+    )
+    assert dlp_req.status_code == 422
+
+

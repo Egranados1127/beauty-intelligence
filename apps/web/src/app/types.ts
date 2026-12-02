@@ -74,6 +74,21 @@ export interface AvailabilitySlot {
   professional_name: string;
 }
 
+export interface SmartDaySuggestion {
+  date: string;
+  label: string;
+  slots_count: number;
+  recommended_slot: AvailabilitySlot;
+}
+
+export interface SmartSuggestions {
+  recommended_slot?: AvailabilitySlot | null;
+  blocked_by_duration_count: number;
+  required_total_min: number;
+  next_days_suggestions: SmartDaySuggestion[];
+  message: string;
+}
+
 export interface AvailabilityResponse {
   date: string;
   is_holiday: boolean;
@@ -84,6 +99,51 @@ export interface AvailabilityResponse {
   total_price_cop: number;
   deposit_required_cop: number;
   slots: AvailabilitySlot[];
+  smart_suggestions?: SmartSuggestions;
+}
+
+export interface ScheduleRequestItem {
+  id: string;
+  code: string;
+  status: 'OPEN' | 'CONFIRMED' | 'DECLINED';
+  client_id: string;
+  client_name: string;
+  client_phone: string;
+  requested_date: string;
+  preferred_time_hint: string;
+  service_ids: string[];
+  service_names: string[];
+  vertical_code: VerticalCode;
+  total_work_min: number;
+  total_price_cop: number;
+  professional_id: string;
+  professional_name: string;
+  appointment_id?: string | null;
+  appointment_code?: string | null;
+  messages: AppointmentMessage[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OwnerCalendarSlot {
+  time: string;
+  label_12h: string;
+  state: 'FREE' | 'BLOCKED' | 'BOOKED' | 'LUNCH' | 'CLOSED_HOURS';
+  appointment_code?: string | null;
+  client_name?: string | null;
+  service_summary?: string | null;
+}
+
+export interface OwnerCalendarResponse {
+  date: string;
+  is_holiday: boolean;
+  is_open: boolean;
+  open_time: string;
+  close_time: string;
+  blocked_slots: string[];
+  note: string;
+  slots: OwnerCalendarSlot[];
+  schedule_requests: ScheduleRequestItem[];
 }
 
 export interface ClientProfile {

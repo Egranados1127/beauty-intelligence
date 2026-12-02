@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, CreditCard, Sparkles, User } from 'lucide-react';
-import { createAppointment, fetchAvailability, fetchClientAppointments } from '../api';
+import { Calendar, CheckCircle2, Clock, CreditCard, MessageCircle, Send, Sparkles, User } from 'lucide-react';
+import { createAppointment, createClientScheduleRequest, fetchAvailability, fetchClientAppointments } from '../api';
 import { computeDesignAndVisualParams } from '../designBriefHelper';
 import { useAppStore } from '../store';
 import type { AvailabilityResponse, AvailabilitySlot } from '../types';
@@ -45,6 +45,10 @@ export function BookingTab({ rendererRef, onBookedSuccess, onToast }: Props) {
   const [needsTechVal, setNeedsTechVal] = useState(true);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showAgreeBox, setShowAgreeBox] = useState(false);
+  const [agreeHint, setAgreeHint] = useState('');
+  const [agreeMessage, setAgreeMessage] = useState('');
+  const [sendingAgree, setSendingAgree] = useState(false);
 
   const { brief } = useMemo(
     () =>
@@ -253,33 +257,163 @@ export function BookingTab({ rendererRef, onBookedSuccess, onToast }: Props) {
           {loadingSlots ? (
             <div className="py-6 text-center text-xs text-[#6C635E]">Consultando agenda en vivo...</div>
           ) : !availability?.is_open ? (
-            <div className="p-3 rounded-xl bg-amber-50 text-xs text-amber-800">{availability?.closed_reason}</div>
+            <div className="p-3 rounded-xl bg-amber-50 text-xs text-amber-800 space-y-2">
+              <div>{availability?.closed_reason}</div>
+              {(availability?.smart_suggestions?.next_days_suggestions || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {availability!.smart_suggestions!.next_days_suggestions.map((sug) => (
+                    <button
+                      key={sug.date}
+                      type="button"
+                      onClick={() => setSelectedDate(sug.date)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-amber-900"
+                    >
+                      {sug.label} · {sug.recommended_slot.label_12h}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : availability.slots.length === 0 ? (
-            <div className="p-3 rounded-xl bg-[#FAF6F2] text-xs text-[#6C635E]">
-              Sin espacios libres este día. Prueba otra fecha.
+            <div className="p-3 rounded-xl bg-[#FAF6F2] text-xs text-[#6C635E] space-y-2">
+              <div>{availability.smart_suggestions?.message || 'Sin espacios completos disponibles este día.'}</div>
+              {(availability.smart_suggestions?.next_days_suggestions || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {availability.smart_suggestions!.next_days_suggestions.map((sug) => (
+                    <button
+                      key={sug.date}
+                      type="button"
+                      onClick={() => setSelectedDate(sug.date)}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-[#DFD5CC] text-[11px] font-semibold text-[var(--brand-primary)]"
+                    >
+                      ✨ {sug.label}: {sug.recommended_slot.label_12h}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2">
-              {availability.slots.map((slot) => {
-                const active = selectedSlot?.start_time === slot.start_time;
-                return (
-                  <button
-                    key={`${slot.start_time}-${slot.professional_id}`}
-                    type="button"
-                    onClick={() => setSelectedSlot(slot)}
-                    className={`min-h-[48px] px-2 rounded-xl border text-center transition-all ${
-                      active
-                        ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
-                        : 'bg-white border-[#DFD5CC] text-[#1F1A18]'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">{slot.label_12h}</div>
-                    <div className="text-[10px] opacity-80 truncate">{slot.professional_name.split(' ')[0]}</div>
-                  </button>
-                );
-              })}
+            <div className="space-y-2.5">
+              {availability.smart_suggestions && (
+                <div className="p-2.5 rounded-xl bg-[#FAF6F2] border border-[#EFE7DF] flex items-center justify-between gap-2">
+                  <div className="text-[11px] text-[#473E3A] leading-snug">
+                    {availability.smart_suggestions.message}
+                  </div>
+                  {availability.smart_suggestions.recommended_slot && availability.slots.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSlot(availability.slots[0])}
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--brand-primary)] text-white text-[10px] font-bold shrink-0"
+                    >
+                      Sugerido {availability.slots[0].label_12h}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                {availability.slots.map((slot) => {
+                  const active = selectedSlot?.start_time === slot.start_time;
+                  return (
+                    <button
+                      key={`${slot.start_time}-${slot.professional_id}`}
+                      type="button"
+                      onClick={() => setSelectedSlot(slot)}
+                      className={`min-h-[48px] px-2 rounded-xl border text-center transition-all ${
+                        active
+                          ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
+                          : 'bg-white border-[#DFD5CC] text-[#1F1A18]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{slot.label_12h}</div>
+                      <div className="text-[10px] opacity-80 truncate">{slot.professional_name.split(' ')[0]}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
+
+          {/* Acordar horario directo In-App con la dueña */}
+          <div className="pt-2 border-t border-[#F0EAE3]">
+            <button
+              type="button"
+              onClick={() => setShowAgreeBox((v) => !v)}
+              className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF6F2] hover:bg-[#F3EDE6] text-xs font-semibold text-[var(--brand-primary)] flex items-center justify-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4" />
+              {showAgreeBox
+                ? 'Ocultar chat para acordar horario'
+                : `¿No te sirve ningún espacio? Habla con ${bootstrap?.tenant?.brand_name || 'la dueña'}`}
+            </button>
+
+            {showAgreeBox && (
+              <div className="mt-2.5 p-3 rounded-2xl bg-[#FAF6F2] border border-[#EAE1D8] space-y-2.5">
+                <p className="text-[11px] text-[#5C534E]">
+                  Cuéntale qué hora necesitas para tu servicio ({availability?.total_work_min ?? 50} min) y acuerden un espacio directo aquí en la app.
+                </p>
+                <input
+                  type="text"
+                  value={agreeHint}
+                  onChange={(e) => setAgreeHint(e.target.value)}
+                  placeholder="Franja que prefieres (ej. Hoy 5:00 PM o Sábado 7:30 AM)"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-white border border-[#DFD5CC] text-xs"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={agreeMessage}
+                    onChange={(e) => setAgreeMessage(e.target.value)}
+                    placeholder="Escribe tu mensaje para llegar a un acuerdo..."
+                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-white border border-[#DFD5CC] text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingAgree}
+                    onClick={async () => {
+                      if (!clientProfile || !clientToken) {
+                        onToast('Inicia sesión en Perfil o Mis Citas para escribirle directo a la dueña.');
+                        return;
+                      }
+                      const msg = agreeMessage.trim();
+                      if (msg.length < 2) {
+                        onToast('Escribe qué horario te gustaría acordar.');
+                        return;
+                      }
+                      setSendingAgree(true);
+                      try {
+                        const snapshot = activeVertical !== 'SKIN_STUDIO'
+                          ? rendererRef.current?.exportAfterSnapshot()
+                          : undefined;
+                        await createClientScheduleRequest(slug, clientToken, {
+                          requested_date: selectedDate,
+                          preferred_time_hint: agreeHint.trim(),
+                          service_ids: selectedServiceIds,
+                          professional_id: selectedProId,
+                          extra_minutes: brief.extra_minutes,
+                          extra_price_cop: brief.extra_price_cop,
+                          design_brief: { ...brief, preview_snapshot_data_url: snapshot },
+                          message: msg,
+                        });
+                        setAgreeHint('');
+                        setAgreeMessage('');
+                        setShowAgreeBox(false);
+                        onToast('Solicitud enviada a la dueña. Continúa la conversación en "Mis Citas".');
+                        onBookedSuccess();
+                      } catch (err: any) {
+                        onToast(err.message || 'No pudimos enviar tu solicitud de horario.');
+                      } finally {
+                        setSendingAgree(false);
+                      }
+                    }}
+                    className="min-w-[44px] min-h-[42px] px-3 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Enviar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
