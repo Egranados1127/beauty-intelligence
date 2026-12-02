@@ -500,10 +500,10 @@ class MultiTenantStudioStore:
         self.registry = get_vertical_registry()
         self.dlp_filter = SkinStudioDLPFilter()
         self.audit_ledger = WormAuditLedger()
-        self.anti_abuse_gate = PublicTryOnAntiAbuseGate()
         self._tenant_ledgers: Dict[str, AICreditLedger] = {}
-        self.state: Dict[str, Any] = {"default_slug": "deicy-yuliana", "tenants": {}}
+        self.state: Dict[str, Any] = {"default_slug": "deicy-yuliana", "tenants": {}, "hd_user_windows": {}}
         self._load_or_seed()
+        self.anti_abuse_gate = PublicTryOnAntiAbuseGate(self.state.setdefault("hd_user_windows", {}))
 
     def get_tenant_ledger(self, tenant: Dict[str, Any]) -> AICreditLedger:
         tid = tenant["tenant_id"]
@@ -667,7 +667,34 @@ class MultiTenantStudioStore:
             "active_verticals": tenant["active_verticals"],
         }
 
-    def get_bootstrap(self, slug: str) -> Dict[str, Any]:
+    def get_tryon_quota_status(
+        self,
+        slug: str,
+        token: Optional[str] = None,
+        visitor_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        verified_client: Optional[Dict[str, Any]] = None
+        if token:
+            try:
+                _, verified_client = self._require_client_session(slug, token)
+            except Exception:
+                verified_client = None
+        else:
+            self.get_tenant_or_404(slug)
+
+        if verified_client:
+            key = f"user:{verified_client['phone_e164']}"
+        else:
+            clean_vid = (visitor_id or "visitor-public-anon").strip() or "visitor-public-anon"
+            key = f"guest:{clean_vid}"
+        return self.anti_abuse_gate.get_quota_status(key)
+
+    def get_bootstrap(
+        self,
+        slug: str,
+        token: Optional[str] = None,
+        visitor_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         tenant = self.get_tenant_or_404(slug)
         active = set(tenant["active_verticals"])
         services = [s for s in tenant["services"] if s["vertical_code"] in active]
@@ -682,6 +709,7 @@ class MultiTenantStudioStore:
             "upcoming_days": self._build_upcoming_days(14),
             "hd_cloud_enabled": detect_configured_hd_provider() is not None,
             "hd_provider": (detect_configured_hd_provider() or (None, None))[0],
+            "hd_quota": self.get_tryon_quota_status(slug, token=token, visitor_id=visitor_id),
             "share_info": {
                 "path": f"/s/{tenant['slug']}",
                 "lan_ip": detect_lan_ip(),

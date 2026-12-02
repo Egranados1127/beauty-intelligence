@@ -1,5 +1,6 @@
 """Pruebas Unitarias para Libro Mayor de Créditos IA y Hard-Caps Anti-Abuso (TASK-29).
 """
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 import pytest
 
@@ -43,24 +44,27 @@ def test_credit_ledger_hold_commit_and_rollback():
 
 def test_public_tryon_anti_abuse_caps():
     gate = PublicTryOnAntiAbuseGate()
-    token = "turnstile_session_123"
+    t0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc).timestamp()
+    user_key = "user:+573004445566"
 
-    # Permite 2 pruebas anónimas
-    assert gate.record_anonymous_trial(token) == 1
-    assert gate.record_anonymous_trial(token) == 2
+    # Permite exactamente 3 pruebas IA en ventana móvil de 15 días
+    assert gate.record_user_trial(user_key, now_ts=t0) == 1
+    assert gate.record_user_trial(user_key, now_ts=t0 + 60) == 2
+    assert gate.record_user_trial(user_key, now_ts=t0 + 120) == 3
 
-    # Tercer intento anónimo bloqueado (exige OTP)
-    with pytest.raises(AntiAbuseLimitReachedError) as exc1:
-        gate.record_anonymous_trial(token)
-    assert exc1.value.status == 429
+    q_full = gate.get_quota_status(user_key, now_ts=t0 + 180)
+    assert q_full["limit"] == 3
+    assert q_full["used"] == 3
+    assert q_full["remaining"] == 0
+    assert q_full["window_days"] == 15
 
-    # Con teléfono verificado por OTP, permite hasta 3 pruebas extra
-    phone = "+573004445566"
-    assert gate.record_otp_trial(phone) == 1
-    assert gate.record_otp_trial(phone) == 2
-    assert gate.record_otp_trial(phone) == 3
+    # Cuarta prueba dentro de 15 días bloqueada (HTTP 429)
+    with pytest.raises(AntiAbuseLimitReachedError) as exc:
+        gate.record_user_trial(user_key, now_ts=t0 + 3600)
+    assert exc.value.status == 429
 
-    # Cuarta prueba con OTP bloqueada
-    with pytest.raises(AntiAbuseLimitReachedError) as exc2:
-        gate.record_otp_trial(phone)
-    assert exc2.value.status == 429
+    # Al día 16 la ventana de 15 días se renueva automáticamente
+    t_after_16d = t0 + (16 * 86400)
+    q_renewed = gate.get_quota_status(user_key, now_ts=t_after_16d)
+    assert q_renewed["remaining"] == 3
+    assert gate.record_user_trial(user_key, now_ts=t_after_16d) == 1

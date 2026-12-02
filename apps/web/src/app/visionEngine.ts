@@ -1137,6 +1137,13 @@ export class BeforeAfterStudioRenderer {
       drawLashOverlay(aCtx, anchors, params.lash);
     } else if (vertical === 'HAIR_STUDIO') {
       drawHairColorLayer(aCtx, anchors, params.hair, false);
+    } else if (vertical === 'BARBER_STUDIO') {
+      aCtx.save();
+      aCtx.fillStyle = rgba('#231F20', 0.14);
+      aCtx.beginPath();
+      aCtx.ellipse(CANVAS_W * 0.5, CANVAS_H * 0.28, 120, 75, 0, 0, Math.PI * 2);
+      aCtx.fill();
+      aCtx.restore();
     }
   }
 

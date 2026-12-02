@@ -143,3 +143,14 @@
 | **TASK-70** | `REQ-21` | `experience_web` | Reconstruir `StudioCameraOverlay.tsx` + `visionEngine.ts`: visor profesional con esquinas limpias (sin silueta fea), medidor de nitidez Laplaciano + quietud y auto-captura al enfocar bien. | `VERIFY-V30-03` | `done` |
 | **TASK-71** | `REQ-21` | `experience_web` | Reconstruir `StudioTab.tsx` + `DesignFinderSheet.tsx`: preservar relación de aspecto exacta de la foto original, eliminar overlays/stickers 2D sobre fotos reales, agregar zoom táctil `1x/2x/3x` y botón `Alimentar con IA`. | `VERIFY-V30-04` | `done` |
 | **TASK-72** | `REQ-21` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V30-01..05` | `done` |
+
+---
+
+## Fase 16: Flujo Unificado 5 Verticales AI-First, Fix Plantillas SVG y Cupo 3 / 15 Días v3.1
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-73** | `REQ-22` | `SPEC` + `CONTRATOS` | Alinear `SPEC.md` `v3.1.0`, `CONTRATOS/verticals/{lash,barber}_studio.v1.json` (`hd_cloud_supported: true`), `beauty_intelligence_v1.yaml` (5 verticales HD) y `plan_quotas_finops.json` (`3 pruebas / 15 días`). | `CONTR-OAPI-HD-SYNC`, `CONTR-FINOPS-AI` | `done` |
+| **TASK-74** | `REQ-22` | `ai_engine` + `pilot_api` | Implementar `PublicTryOnAntiAbuseGate` de ventana móvil `15 días` (máx `3` pruebas/usuario), fix SVG curado en `hd_tryon.py` (`data:image/svg+xml` sin fallo Pillow + ficha completa), y prompts IA especializados para `LASH_STUDIO` y `BARBER_STUDIO`. | `VERIFY-V31-01..02` | `done` |
+| **TASK-75** | `REQ-22` | `pilot_api` | Nutrir `design_search.py` y `studio_catalog.py` con `12+` plantillas profesionales e ilustraciones SVG anatómicas reales por cada vertical (`Cejas`, `Pestañas`, `Cabello`, `Barbería` con `cuts`, `beards`, `tones`) + endpoint/estado de cupo restante `X/3`. | `VERIFY-V31-03` | `done` |
+| **TASK-76** | `REQ-22` | `experience_web` | Unificar `StudioTab.tsx` y `DesignFinderSheet.tsx` para las 5 verticales (`Foto/Cámara + Plantilla + Pills inline de Forma/Tamaño/Técnica/Barba + Color + 1 clic Aplicar con IA ✨` + badge cupo `X/3 (15d)`). | `VERIFY-V31-04` | `done` |
+| **TASK-77** | `REQ-22` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800` 5 verticales, `docker build` y push a GitHub/Render. | `VERIFY-V31-05` | `done` |

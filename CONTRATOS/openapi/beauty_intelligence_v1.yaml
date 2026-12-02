@@ -567,7 +567,7 @@ components:
       type: object
       required: [vertical_code, consent_id, target_color_lab, turnstile_token]
       properties:
-        vertical_code: { type: string, enum: [NAIL_STUDIO, BROW_STUDIO, HAIR_STUDIO] }
+        vertical_code: { type: string, enum: [NAIL_STUDIO, BROW_STUDIO, LASH_STUDIO, HAIR_STUDIO, BARBER_STUDIO] }
         consent_id: { type: string, format: uuid }
         target_color_lab: { type: string }
         turnstile_token: { type: string }

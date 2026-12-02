@@ -412,8 +412,8 @@ def run_contracts_stage(results: list[CheckResult]) -> None:
         and plans.get("BOUTIQUE_PRO", {}).get("ai_hd_credits_monthly") == 100
         and plans.get("ESTUDIO_CRECIMIENTO", {}).get("ai_hd_credits_monthly") == 220
         and plans.get("MULTISEDE", {}).get("ai_hd_credits_monthly_base") == 450
-        and caps.get("anonymous_hd_turnstile_max") == 2
-        and caps.get("otp_verified_extra_hd_max") == 3
+        and caps.get("user_hd_limit_per_window") == 3
+        and caps.get("user_hd_window_days") == 15
         and caps.get("sas_url_max_ttl_minutes") == 10
     )
     _record(
@@ -422,7 +422,7 @@ def run_contracts_stage(results: list[CheckResult]) -> None:
         "contracts",
         finops_ok,
         EXIT_CONTRACT_OR_TEST_FAIL,
-        "Cuotas FinOps IA (25/100/220/450), anti-abuso (2+3) y SAS <= 10 min verificadas en CONTRATOS/ai/plan_quotas_finops.json.",
+        "Cuotas FinOps IA (25/100/220/450), cupo público (3 pruebas / 15 días) y SAS <= 10 min verificadas en CONTRATOS/ai/plan_quotas_finops.json.",
     )
 
     ley2300 = json.loads((contracts_dir / "compliance/ley2300_colombia_rules.json").read_text(encoding="utf-8"))
@@ -660,7 +660,7 @@ def run_unit_stage(results: list[CheckResult]) -> None:
         "unit",
         pytest_passed,
         EXIT_CONTRACT_OR_TEST_FAIL,
-        "FinOps IA: Libro mayor de doble entrada (HOLD/COMMIT/ROLLBACK) y hard-caps públicos 2 anon + 3 OTP.",
+        "FinOps IA: Libro mayor de doble entrada (HOLD/COMMIT/ROLLBACK) y cupo público 3 pruebas / 15 días.",
     )
     _record(
         results,

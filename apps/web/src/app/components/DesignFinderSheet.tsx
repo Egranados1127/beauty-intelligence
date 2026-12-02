@@ -115,9 +115,10 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
         title: item.title,
         primaryHex: item.primary_hex || item.palette?.[0],
         accentHex: item.palette?.[1] || '#FFFFFF',
+        designCode: item.design_code,
       });
       onOpenChange(false);
-      onToast(`"${item.title}" seleccionado — toca Aplicar Diseño con IA`);
+      onToast(`"${item.title}" seleccionado — ajusta forma/tamaño/color y toca Aplicar con IA`);
     } finally {
       setApplyingId(null);
     }
@@ -251,7 +252,17 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Ej. flores secas, coquette, francesa, balayage..."
+                  placeholder={
+                    vertical === 'NAIL_STUDIO'
+                      ? 'Ej. francesa, coquette, glazed, aura...'
+                      : vertical === 'BROW_STUDIO'
+                      ? 'Ej. laminado, henna, microshading, hilo...'
+                      : vertical === 'LASH_STUDIO'
+                      ? 'Ej. foxy, wet look, lifting, volumen...'
+                      : vertical === 'BARBER_STUDIO'
+                      ? 'Ej. mid fade, taper, crop, mullet, barba...'
+                      : 'Ej. balayage, cobrizo, rubio perla, gloss...'
+                  }
                   className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl bg-[#FAF7F4] border border-black/[0.07] text-xs focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>

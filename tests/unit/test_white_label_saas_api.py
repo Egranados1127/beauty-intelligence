@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.pilot_api import router as pilot_router
+from src.pilot_api import store as pilot_store
 from src.pilot_api.store import MultiTenantStudioStore
 from src.shared_kernel import entrypoint
 
@@ -25,6 +26,7 @@ from src.shared_kernel import entrypoint
 @pytest.fixture
 def isolated_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     test_store = MultiTenantStudioStore(state_path=tmp_path / "test_saas_state.json")
+    monkeypatch.setattr(pilot_store, "get_saas_store", lambda: test_store)
     monkeypatch.setattr(pilot_router, "get_saas_store", lambda: test_store)
     monkeypatch.setattr(entrypoint, "get_saas_store", lambda: test_store)
     return TestClient(entrypoint.app)
@@ -522,18 +524,44 @@ def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient, 
     assert fdata["finops"]["credit_action"] == "ROLLBACK"
     assert fdata["finops"]["credits_charged"] == 0
 
-    # 5. Con proveedor Cloud simulado: verifica límite anónimo 2 -> 429 y rollback ante error
+    # 5. SVG curado en /tryon-hd no falla en Pillow + soporta 5 verticales + límite 3 pruebas / 15 días (4ta -> 429)
+    svg_b64 = "data:image/svg+xml;base64," + base64.b64encode(b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'></svg>").decode("ascii")
+    ok_svg_nail = isolated_client.post(
+        f"/api/v1/public/tenants/{slug}/tryon-hd",
+        json={
+            "vertical_code": "LASH_STUDIO",
+            "photo_base64": photo_b64,
+            "reference_image_base64": svg_b64,
+            "design_spec": {"design_name": "Foxy Eye Curva L", "design_code": "CAT_EYE", "curl": "L", "length": "10-13", "target_hex": "#1C1817"},
+            "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+        },
+    )
+    assert ok_svg_nail.status_code == 200
+    assert ok_svg_nail.json()["finops"]["visitor_hd_limit"] == 3
+
+    # Verificar endpoint /tryon-quota y catálogo enriquecido por vertical
+    q_resp = isolated_client.get(f"/api/v1/public/tenants/{slug}/tryon-quota", headers={"X-Visitor-Id": "vis-test-15d"})
+    assert q_resp.status_code == 200
+    assert q_resp.json()["limit"] == 3
+    assert q_resp.json()["window_days"] == 15
+
+    for vert_check in ("BROW_STUDIO", "LASH_STUDIO", "HAIR_STUDIO", "BARBER_STUDIO"):
+        srch = isolated_client.get(f"/api/v1/public/designs/search?vertical={vert_check}")
+        assert srch.status_code == 200
+        assert len(srch.json()["curated"]) >= 12
+
     store = get_saas_store()
     tenant = store.get_tenant_or_404(slug)
     ledger = store.get_tenant_ledger(tenant)
     start_bal = ledger.available_balance
 
-    # Rollback ante fallo del proveedor -> saldo intacto
+    # Rollback ante fallo del proveedor -> saldo intacto y cupo intacto
     res_err = store.run_hd_tryon(
         slug,
         {
             "vertical_code": "NAIL_STUDIO",
             "photo_base64": photo_b64,
+            "reference_image_base64": svg_b64,
             "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
             "turnstile_token": "tok-err-rollback",
             "_mock_cloud_renderer": lambda *_: (_ for _ in ()).throw(RuntimeError("GPU timeout")),
@@ -541,17 +569,20 @@ def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient, 
     )
     assert res_err["status"] == "FALLBACK_PROVIDER_ERROR_ROLLBACK"
     assert res_err["finops"]["credit_action"] == "ROLLBACK"
+    assert res_err["finops"]["visitor_hd_remaining"] == 3
     assert ledger.available_balance == start_bal
 
-    # 2 éxitos anónimos y el 3ro bloqueado con 429
-    for _ in range(2):
+    # 3 éxitos en 15 días (incluyendo Barbería y Pestañas con plantilla SVG) y el 4to bloqueado con 429
+    for v_step in ("NAIL_STUDIO", "LASH_STUDIO", "BARBER_STUDIO"):
         ok_hd = store.run_hd_tryon(
             slug,
             {
-                "vertical_code": "NAIL_STUDIO",
+                "vertical_code": v_step,
                 "photo_base64": photo_b64,
+                "reference_image_base64": svg_b64,
+                "design_spec": {"design_name": "Estilo Test", "cut_style": "MID_FADE", "beard_style": "PERFILADA_FADE", "target_hex": "#231F20"},
                 "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
-                "turnstile_token": "tok-anon-2",
+                "turnstile_token": "tok-user-3-15d",
                 "_mock_cloud_renderer": lambda *_: photo_b64,
             },
         )
@@ -567,7 +598,7 @@ def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient, 
                 "vertical_code": "NAIL_STUDIO",
                 "photo_base64": photo_b64,
                 "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
-                "turnstile_token": "tok-anon-2",
+                "turnstile_token": "tok-user-3-15d",
                 "_mock_cloud_renderer": lambda *_: photo_b64,
             },
         )

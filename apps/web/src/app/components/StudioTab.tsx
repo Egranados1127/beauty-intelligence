@@ -51,11 +51,13 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     inspirationTextureCanvas,
     inspirationPalette,
     inspirationTitle,
+    inspirationDesignCode,
     customColorHex,
     accentColorHex,
     nailSizeScale,
     hdRenderedCanvas,
     hdModeLabel,
+    hdQuota,
     selectedNailIdx,
     splitPct,
     aiStatusText,
@@ -124,10 +126,10 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     ]
   );
 
-  // Re-detectar rasgos si el usuario ya tiene selfie facial y cambia de pestaña (Cejas <-> Pestañas <-> Cabello)
+  // Re-detectar rasgos si el usuario ya tiene selfie facial y cambia de pestaña (Cejas <-> Pestañas <-> Cabello <-> Barbería)
   useEffect(() => {
     if (!userPhotoCanvas) return;
-    if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
+    if (activeVertical === 'SKIN_STUDIO') return;
     const existing = store.anchorsByVertical[activeVertical];
     if (existing && existing.source === 'mediapipe') return;
     let active = true;
@@ -141,11 +143,11 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     };
   }, [activeVertical, userPhotoCanvas]);
 
-  // Actualizar buffers Antes / Después (AI-First: respeta proporción exacta de foto original)
+  // Actualizar buffers Antes / Después (AI-First: respeta proporción exacta de foto original en 5 verticales)
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer || !canvasRef.current) return;
-    if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
+    if (activeVertical === 'SKIN_STUDIO') return;
     renderer.setHdOverrideImage(hdRenderedCanvas);
     renderer.updateBuffers(activeVertical, userPhotoCanvas, anchors, visualParams);
     renderer.compositeSplit(canvasRef.current, splitPct, null, visualParams.nail, zoom, pan.x, pan.y);
@@ -156,7 +158,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     const renderer = rendererRef.current;
     const target = canvasRef.current;
     if (!renderer || !target) return;
-    if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
+    if (activeVertical === 'SKIN_STUDIO') return;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       renderer.compositeSplit(target, splitPct, null, visualParams.nail, zoom, pan.x, pan.y);
@@ -224,29 +226,84 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       onToast('Primero toma o sube una foto tuya.');
       return;
     }
+    if (hdQuota && hdQuota.remaining <= 0) {
+      onToast('Ya usaste tus 3 diseños con IA de los últimos 15 días. Se renueva al cumplir 15 días.');
+      return;
+    }
     const renderer = rendererRef.current;
     if (!renderer) return;
     setRenderingHd(true);
     try {
       const maskB64 = renderer.exportBinaryMaskBase64(activeVertical, anchors, visualParams);
+      const specByVertical =
+        activeVertical === 'NAIL_STUDIO'
+          ? {
+              design_name: brief.name,
+              design_code: inspirationDesignCode || nail.design,
+              target_hex: brief.hex,
+              accent_hex: visualParams.nail.accentHex,
+              shape: nail.shape,
+              length: nail.length,
+              finish: 'gloss',
+            }
+          : activeVertical === 'BROW_STUDIO'
+          ? {
+              design_name: brief.name,
+              design_code: inspirationDesignCode || brow.technique,
+              technique: brow.technique,
+              shape: brow.arch,
+              target_hex: brief.hex,
+              accent_hex: accentColorHex || brief.hex,
+            }
+          : activeVertical === 'LASH_STUDIO'
+          ? {
+              design_name: brief.name,
+              design_code: inspirationDesignCode || lash.effect,
+              effect: lash.effect,
+              curl: lash.curl,
+              length: lash.length,
+              target_hex: brief.hex,
+              accent_hex: accentColorHex || brief.hex,
+            }
+          : activeVertical === 'BARBER_STUDIO'
+          ? {
+              design_name: brief.name,
+              design_code: inspirationDesignCode || barber.cutStyle,
+              cut_style: barber.cutStyle,
+              beard_style: barber.beardStyle,
+              target_hex: brief.hex,
+              accent_hex: accentColorHex || brief.hex,
+            }
+          : {
+              design_name: brief.name,
+              design_code: inspirationDesignCode || hair.technique,
+              technique: hair.technique,
+              length: hair.length,
+              target_hex: brief.hex,
+              accent_hex: accentColorHex || brief.hex,
+            };
+
       const res = await renderHdTryOn(slug, clientToken, {
         vertical_code: activeVertical,
         photo_base64: userPhotoDataUrl,
         mask_base64: maskB64,
         reference_image_base64: inspirationDataUrl || undefined,
-        design_spec: {
-          design_name: brief.name,
-          target_hex: brief.hex,
-          shape: nail.shape,
-          length: nail.length,
-          finish: 'gloss',
-        },
+        design_spec: specByVertical,
         consent: {
           consent_biometric: true,
           consent_ephemeral: true,
           consent_zdr: true,
         },
       });
+      if (res?.finops && typeof res.finops.visitor_hd_remaining === 'number') {
+        store.setHdQuota({
+          limit: res.finops.visitor_hd_limit || 3,
+          used: res.finops.visitor_hd_used ?? 0,
+          remaining: res.finops.visitor_hd_remaining,
+          window_days: res.finops.window_days || 15,
+          next_reset_at: res.finops.next_reset_at || null,
+        });
+      }
       if (res.status === 'CLOUD_HD_SUCCEEDED' && res.rendered_image_data_url) {
         const blobRes = await fetch(res.rendered_image_data_url);
         const blob = await blobRes.blob();
@@ -314,23 +371,28 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     store.setSelectedNailIdx(-1);
   }
 
-  // Paleta esencial rápida (8 tonos clave sin abrumar)
+  // Paleta esencial rápida (hasta 8 tonos clave en todas las verticales visuales)
   const quickSwatches = useMemo(() => {
     if (activeVertical === 'NAIL_STUDIO' && vCatalog?.color_families) {
       return vCatalog.color_families.flatMap((f: any) => f.colors.slice(0, 2)).slice(0, 8);
     }
     if (activeVertical === 'BROW_STUDIO' && vCatalog?.pigments) return vCatalog.pigments.slice(0, 8);
-    if (activeVertical === 'HAIR_STUDIO' && vCatalog?.tone_families) {
-      return vCatalog.tone_families.flatMap((f: any) => f.tones.slice(0, 2)).slice(0, 8);
+    if (activeVertical === 'LASH_STUDIO' && vCatalog?.tones) return vCatalog.tones.slice(0, 8);
+    if (activeVertical === 'HAIR_STUDIO') {
+      const fams = vCatalog?.tone_families || vCatalog?.color_families || [];
+      return fams.flatMap((f: any) => (f.tones || f.colors || []).slice(0, 2)).slice(0, 8);
     }
+    if (activeVertical === 'BARBER_STUDIO' && vCatalog?.tones) return vCatalog.tones.slice(0, 8);
     return [];
   }, [activeVertical, vCatalog]);
 
   const selectedServices = verticalServices.filter((s) => selectedServiceIds.includes(s.id));
   const totalCop = selectedServices.reduce((a, s) => a + s.price_cop, 0) + brief.extra_price_cop;
   const totalMin = selectedServices.reduce((a, s) => a + s.work_duration_min, 0) + brief.extra_minutes;
-  const isCanvasVertical = !['BARBER_STUDIO', 'SKIN_STUDIO'].includes(activeVertical);
-  const canTryHd = ['NAIL_STUDIO', 'BROW_STUDIO', 'HAIR_STUDIO'].includes(activeVertical);
+  const isCanvasVertical = activeVertical !== 'SKIN_STUDIO';
+  const canTryHd = ['NAIL_STUDIO', 'BROW_STUDIO', 'LASH_STUDIO', 'HAIR_STUDIO', 'BARBER_STUDIO'].includes(activeVertical);
+  const quotaRem = hdQuota?.remaining ?? 3;
+  const quotaLim = hdQuota?.limit ?? 3;
 
   return (
     <div className="w-full max-w-2xl mx-auto px-3.5 pt-2.5 pb-28 space-y-3.5">
@@ -469,33 +531,74 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
               </div>
 
               {canTryHd && userPhotoCanvas && bootstrap?.hd_cloud_enabled && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {hdRenderedCanvas && (
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    {hdRenderedCanvas && (
+                      <button
+                        type="button"
+                        onClick={() => store.setHdRenderedCanvas(null, null)}
+                        className="min-h-[38px] px-2.5 rounded-full bg-white text-[#1F1A18] text-[11px] font-semibold ring-1 ring-black/10"
+                      >
+                        Original
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => store.setHdRenderedCanvas(null, null)}
-                      className="min-h-[38px] px-2.5 rounded-full bg-white text-[#1F1A18] text-[11px] font-semibold ring-1 ring-black/10"
+                      disabled={renderingHd || quotaRem <= 0}
+                      onClick={() => requestPrivacy('hd')}
+                      className="min-h-[40px] px-4 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-55"
                     >
-                      Original
+                      <Wand2 className="w-3.5 h-3.5" />
+                      {renderingHd
+                        ? 'Aplicando IA...'
+                        : quotaRem <= 0
+                        ? 'Cupo 0/3 (15d)'
+                        : hdRenderedCanvas
+                        ? 'Aplicar otro ✨'
+                        : 'Aplicar con IA ✨'}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={renderingHd}
-                    onClick={() => requestPrivacy('hd')}
-                    className="min-h-[40px] px-4 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    {renderingHd ? 'Aplicando IA...' : hdRenderedCanvas ? 'Regenerar IA' : 'Aplicar con IA ✨'}
-                  </button>
+                  </div>
+                  <span className="text-[10px] font-medium text-[#6C635E]">
+                    {quotaRem > 0
+                      ? `Te quedan ${quotaRem}/${quotaLim} pruebas IA (cada 15 días)`
+                      : 'Cupo de 3 pruebas cada 15 días completado'}
+                  </span>
                 </div>
               )}
             </div>
           )}
 
-          {/* Largo y Forma visibles para guiar la IA y la cotización de cita */}
+          {/* Controles rápidos inline por vertical para configurar antes de disparar la IA */}
           {activeVertical === 'NAIL_STUDIO' && vCatalog && (
             <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Diseño:</span>
+                {vCatalog.designs?.map((d: any) => (
+                  <button
+                    key={d.code}
+                    type="button"
+                    onClick={() => {
+                      store.patchNail({ design: d.code });
+                      store.setInspirationDesign({
+                        dataUrl: inspirationDataUrl,
+                        textureCanvas: null,
+                        palette: inspirationPalette,
+                        title: null,
+                        accentHex: accentColorHex,
+                        designCode: d.code,
+                      });
+                    }}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      (inspirationDesignCode || nail.design) === d.code
+                        ? 'bg-[#1F1A18] text-white'
+                        : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
                 {vCatalog.lengths?.map((l: any) => (
@@ -533,19 +636,173 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
               </div>
             </div>
           )}
+
+          {activeVertical === 'BROW_STUDIO' && vCatalog && (
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Técnica:</span>
+                {vCatalog.techniques?.map((t: any) => (
+                  <button
+                    key={t.code}
+                    type="button"
+                    onClick={() => store.patchBrow({ technique: t.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      brow.technique === t.code ? 'bg-[#1F1A18] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Forma:</span>
+                {vCatalog.arches?.map((a: any) => (
+                  <button
+                    key={a.code}
+                    type="button"
+                    onClick={() => store.patchBrow({ arch: a.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      brow.arch === a.code ? 'bg-[var(--brand-primary)] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeVertical === 'LASH_STUDIO' && vCatalog && (
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Efecto:</span>
+                {vCatalog.effects?.map((ef: any) => (
+                  <button
+                    key={ef.code}
+                    type="button"
+                    onClick={() => store.patchLash({ effect: ef.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      lash.effect === ef.code ? 'bg-[#1F1A18] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {ef.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Curva:</span>
+                {vCatalog.curls?.map((c: any) => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    onClick={() => store.patchLash({ curl: c.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      lash.curl === c.code ? 'bg-[var(--brand-primary)] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
+                {vCatalog.lengths?.map((l: any) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => store.patchLash({ length: l.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      lash.length === l.code ? 'bg-[#1F1A18] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeVertical === 'HAIR_STUDIO' && vCatalog && (
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Técnica:</span>
+                {vCatalog.techniques?.map((t: any) => (
+                  <button
+                    key={t.code}
+                    type="button"
+                    onClick={() => store.patchHair({ technique: t.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      hair.technique === t.code ? 'bg-[#1F1A18] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
+                {vCatalog.lengths?.map((l: any) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => store.patchHair({ length: l.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      hair.length === l.code ? 'bg-[var(--brand-primary)] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeVertical === 'BARBER_STUDIO' && vCatalog && (
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Corte:</span>
+                {(vCatalog.cuts || vCatalog.cut_styles)?.map((c: any) => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    onClick={() => store.patchBarber({ cutStyle: c.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      barber.cutStyle === c.code ? 'bg-[#1F1A18] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Barba:</span>
+                {vCatalog.beards?.map((b: any) => (
+                  <button
+                    key={b.code}
+                    type="button"
+                    onClick={() =>
+                      store.patchBarber({
+                        beardStyle: b.code,
+                        beardRitual: b.code !== 'SIN_CAMBIO',
+                      })
+                    }
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      barber.beardStyle === b.code ? 'bg-[var(--brand-primary)] text-white' : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="editorial-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-display font-semibold text-xl text-[#1F1A18]">
-                {activeVertical === 'BARBER_STUDIO' ? 'Corte & Barba' : 'Ritual Facial Estético'}
-              </h2>
-              <p className="text-xs text-[#78716C] mt-0.5">
-                {activeVertical === 'BARBER_STUDIO'
-                  ? 'Elige tu corte o busca inspiración al instante.'
-                  : 'Protocolo cosmético no médico enfocado en hidratación.'}
-              </p>
+              <h2 className="font-display font-semibold text-xl text-[#1F1A18]">Ritual Facial Estético</h2>
+              <p className="text-xs text-[#78716C] mt-0.5">Protocolo cosmético no médico enfocado en hidratación.</p>
             </div>
             <button
               type="button"
@@ -555,26 +812,6 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
               <Search className="w-3.5 h-3.5" /> Buscar
             </button>
           </div>
-
-          {activeVertical === 'BARBER_STUDIO' && vCatalog && (
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              {vCatalog.cuts?.map((c: any) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  onClick={() => store.patchBarber({ cutStyle: c.code })}
-                  className={`p-2.5 rounded-2xl flex flex-col items-center gap-1 transition-all ${
-                    barber.cutStyle === c.code
-                      ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]'
-                      : 'bg-[#FAF7F4]'
-                  }`}
-                >
-                  <BarberCutGlyph cut={c.code} />
-                  <span className="text-[11px] font-semibold">{c.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
 
           {activeVertical === 'SKIN_STUDIO' && vCatalog && (
             <div className="space-y-2.5 pt-1">
@@ -631,23 +868,30 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
               const active =
                 !inspirationTextureCanvas &&
                 !customColorHex &&
-                (nail.colorId === sw.id || brow.pigmentId === sw.id || hair.colorId === sw.id);
+                (nail.colorId === sw.id ||
+                  brow.pigmentId === sw.id ||
+                  lash.toneId === sw.id ||
+                  hair.colorId === sw.id ||
+                  barber.toneId === sw.id);
               return (
                 <button
                   key={sw.id}
                   type="button"
                   onClick={() => {
-                    store.setCustomColorHex(null);
-                    store.setInspirationDesign({ dataUrl: null, textureCanvas: null, palette: [], title: null });
+                    store.setCustomColorHex(sw.hex);
                     if (activeVertical === 'NAIL_STUDIO') store.patchNail({ colorId: sw.id });
                     else if (activeVertical === 'BROW_STUDIO') store.patchBrow({ pigmentId: sw.id });
+                    else if (activeVertical === 'LASH_STUDIO') store.patchLash({ toneId: sw.id });
                     else if (activeVertical === 'HAIR_STUDIO') store.patchHair({ colorId: sw.id });
+                    else if (activeVertical === 'BARBER_STUDIO') store.patchBarber({ toneId: sw.id });
                   }}
                   className="flex flex-col items-center gap-1 shrink-0 min-w-[54px]"
                 >
                   <span
                     className={`w-9 h-9 rounded-full shadow-sm transition-transform ${
-                      active ? 'ring-2 ring-[var(--brand-primary)] ring-offset-2 scale-105' : 'ring-1 ring-black/10'
+                      active || customColorHex === sw.hex
+                        ? 'ring-2 ring-[var(--brand-primary)] ring-offset-2 scale-105'
+                        : 'ring-1 ring-black/10'
                     }`}
                     style={{ backgroundColor: sw.hex }}
                   />
@@ -709,19 +953,40 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
         onOpenChange={setFinderOpen}
         vertical={activeVertical}
         onToast={onToast}
-        onApplyDesign={({ dataUrl, textureCanvas, palette, title, primaryHex, accentHex, designCode }) => {
+        onApplyDesign={({ dataUrl, textureCanvas, palette, title, primaryHex, accentHex, designCode, shape }) => {
           store.setCustomColorHex(primaryHex || null);
-          store.setInspirationDesign({ dataUrl, textureCanvas, palette, title, accentHex });
-          if (activeVertical === 'NAIL_STUDIO' && designCode) {
-            store.patchNail({ design: designCode });
-          } else if (activeVertical === 'BROW_STUDIO' && designCode) {
-            store.patchBrow({ technique: designCode });
-          } else if (activeVertical === 'LASH_STUDIO' && designCode) {
-            store.patchLash({ effect: designCode });
-          } else if (activeVertical === 'HAIR_STUDIO' && designCode) {
-            store.patchHair({ technique: designCode });
-          } else if (activeVertical === 'BARBER_STUDIO' && designCode) {
-            store.patchBarber({ cutStyle: designCode });
+          store.setInspirationDesign({
+            dataUrl,
+            textureCanvas,
+            palette,
+            title,
+            accentHex,
+            designCode: designCode || null,
+          });
+          if (activeVertical === 'NAIL_STUDIO') {
+            store.patchNail({
+              ...(designCode ? { design: designCode } : {}),
+              ...(shape ? { shape } : {}),
+            });
+          } else if (activeVertical === 'BROW_STUDIO') {
+            store.patchBrow({
+              ...(designCode ? { technique: designCode } : {}),
+              ...(shape ? { arch: shape } : {}),
+            });
+          } else if (activeVertical === 'LASH_STUDIO') {
+            store.patchLash({
+              ...(designCode ? { effect: designCode } : {}),
+              ...(shape ? { curl: shape } : {}),
+            });
+          } else if (activeVertical === 'HAIR_STUDIO') {
+            store.patchHair({
+              ...(designCode ? { technique: designCode } : {}),
+              ...(shape ? { length: shape } : {}),
+            });
+          } else if (activeVertical === 'BARBER_STUDIO') {
+            store.patchBarber({
+              ...(designCode ? { cutStyle: designCode } : shape ? { cutStyle: shape } : {}),
+            });
           }
         }}
       />
@@ -850,20 +1115,69 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
               )}
 
               {activeVertical === 'LASH_STUDIO' && vCatalog && (
-                <div className="grid grid-cols-3 gap-2">
-                  {vCatalog.curls?.map((c: any) => (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => store.patchLash({ curl: c.code })}
-                      className={`p-2.5 rounded-2xl flex flex-col items-center gap-1 ${
-                        lash.curl === c.code ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]' : 'bg-[#FAF7F4]'
-                      }`}
-                    >
-                      <LashCurlGlyph curl={c.code} />
-                      <span className="text-xs font-semibold">{c.label}</span>
-                    </button>
-                  ))}
+                <div className="space-y-4">
+                  <div className="grid grid-cols-3 gap-2">
+                    {vCatalog.curls?.map((c: any) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => store.patchLash({ curl: c.code })}
+                        className={`p-2.5 rounded-2xl flex flex-col items-center gap-1 ${
+                          lash.curl === c.code ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]' : 'bg-[#FAF7F4]'
+                        }`}
+                      >
+                        <LashCurlGlyph curl={c.code} />
+                        <span className="text-xs font-semibold">{c.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeVertical === 'HAIR_STUDIO' && vCatalog && (
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-[#78716C]">Todos los Tonos de Cabello</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(vCatalog.tone_families || vCatalog.color_families || [])
+                      .flatMap((f: any) => f.tones || f.colors || [])
+                      .map((c: any) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            store.setCustomColorHex(c.hex);
+                            store.patchHair({ colorId: c.id });
+                          }}
+                          className={`p-2 rounded-xl flex flex-col items-center gap-1 ${
+                            hair.colorId === c.id ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]' : 'bg-[#FAF7F4]'
+                          }`}
+                        >
+                          <span className="w-8 h-8 rounded-full ring-1 ring-black/10" style={{ backgroundColor: c.hex }} />
+                          <span className="text-[11px] font-medium text-center leading-tight">{c.name}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {activeVertical === 'BARBER_STUDIO' && vCatalog && (
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-[#78716C]">Estilos de Corte y Extras</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(vCatalog.cuts || vCatalog.cut_styles)?.map((c: any) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => store.patchBarber({ cutStyle: c.code })}
+                        className={`p-2.5 rounded-2xl flex flex-col items-center gap-1 ${
+                          barber.cutStyle === c.code ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]' : 'bg-[#FAF7F4]'
+                        }`}
+                      >
+                        <BarberCutGlyph cut={c.code} />
+                        <span className="text-[11px] font-semibold">{c.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

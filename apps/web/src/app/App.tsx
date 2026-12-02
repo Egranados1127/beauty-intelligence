@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LazyMotion, domAnimation, m } from 'framer-motion';
 import { CalendarDays, CalendarCheck2, Sparkles, User } from 'lucide-react';
-import { fetchBootstrap, fetchClientAppointments, fetchClientProfile } from './api';
+import { fetchBootstrap, fetchClientAppointments, fetchClientProfile, fetchTryOnQuota } from './api';
 import { AppointmentsTab } from './components/AppointmentsTab';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { BookingTab } from './components/BookingTab';
@@ -74,8 +74,9 @@ function ClientStudioApp() {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
     let active = true;
+    const storedToken = loadStoredToken(slug);
     store.setLoading(true);
-    fetchBootstrap(slug)
+    fetchBootstrap(slug, storedToken)
       .then(async (data) => {
         if (!active) return;
         applyThemeTokens(
@@ -86,14 +87,19 @@ function ClientStudioApp() {
         document.title = `${data.tenant.brand_name} · Estudio Visual`;
         store.setBootstrap(data);
 
-        const stored = loadStoredToken(slug);
-        if (stored) {
+        if (storedToken) {
           try {
-            const prof = await fetchClientProfile(slug, stored);
+            const prof = await fetchClientProfile(slug, storedToken);
             if (!active) return;
-            store.setClientSession(stored, prof.client);
-            const ap = await fetchClientAppointments(slug, stored);
-            if (active) store.setAppointments(ap.appointments);
+            store.setClientSession(storedToken, prof.client);
+            const [ap, qRes] = await Promise.all([
+              fetchClientAppointments(slug, storedToken),
+              fetchTryOnQuota(slug, storedToken).catch(() => null),
+            ]);
+            if (active) {
+              store.setAppointments(ap.appointments);
+              if (qRes) store.setHdQuota(qRes);
+            }
           } catch {
             store.setClientSession(null, null);
           }

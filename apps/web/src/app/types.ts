@@ -168,6 +168,14 @@ export interface ArcoItem {
   status: string;
 }
 
+export interface HdQuotaStatus {
+  limit: number;
+  used: number;
+  remaining: number;
+  window_days: number;
+  next_reset_at?: string | null;
+}
+
 export interface BootstrapPayload {
   tenant: TenantInfo;
   professionals: ProfessionalItem[];
@@ -176,6 +184,7 @@ export interface BootstrapPayload {
   upcoming_days: UpcomingDay[];
   hd_cloud_enabled?: boolean;
   hd_provider?: string | null;
+  hd_quota?: HdQuotaStatus;
   public_base_url?: string;
 }
 

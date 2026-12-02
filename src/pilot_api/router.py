@@ -190,13 +190,27 @@ def _read_active_public_url() -> Optional[str]:
 
 
 @router.get("/public/tenants/{slug}/bootstrap")
-async def public_tenant_bootstrap(slug: str):
+async def public_tenant_bootstrap(
+    slug: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+    x_visitor_id: Optional[str] = Header(default=None, alias="X-Visitor-Id"),
+):
     store = get_saas_store()
-    data = store.get_bootstrap(slug)
+    data = store.get_bootstrap(slug, token=x_client_token, visitor_id=x_visitor_id)
     pub = _read_active_public_url()
     if pub:
         data["public_base_url"] = pub
     return data
+
+
+@router.get("/public/tenants/{slug}/tryon-quota")
+async def public_tryon_quota(
+    slug: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+    x_visitor_id: Optional[str] = Header(default=None, alias="X-Visitor-Id"),
+):
+    store = get_saas_store()
+    return store.get_tryon_quota_status(slug, token=x_client_token, visitor_id=x_visitor_id)
 
 
 @router.post("/public/tenants/{slug}/availability")
@@ -366,9 +380,13 @@ async def public_tryon_hd(
     slug: str,
     payload: TryOnHdPayload,
     x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+    x_visitor_id: Optional[str] = Header(default=None, alias="X-Visitor-Id"),
 ):
     store = get_saas_store()
-    return store.run_hd_tryon(slug, payload.model_dump(), token=x_client_token)
+    data = payload.model_dump()
+    if x_visitor_id and (not data.get("turnstile_token") or data.get("turnstile_token") == "public-session"):
+        data["turnstile_token"] = x_visitor_id
+    return store.run_hd_tryon(slug, data, token=x_client_token)
 
 
 @router.post("/admin/tenants/{slug}/verify-pin")

@@ -1,10 +1,10 @@
-"""Motor Cloud HD ZDR (/tryon-hd) — SPEC v2.2 (CU-17, REQ-16).
+"""Motor Cloud HD ZDR (/tryon-hd) — SPEC v3.1 (CU-17/23, REQ-16/22).
 Orquesta:
-- Bloqueo vertical por manifiesto (hd_cloud_supported: NAIL_STUDIO, BROW_STUDIO, HAIR_STUDIO -> 422 si otro).
-- Consentimiento explícito ZDR (403 SEC-MVP-04).
-- Eliminación 100% de EXIF/GPS (ImagePrivacySanitizer).
-- Control Anti-Abuso 2 anónimos + 3 autenticados (429) y Libro Mayor AICreditLedger (402).
-- Enrutador multi-proveedor Cloud ZDR (Gemini Image / OpenAI / FLUX) con ROLLBACK automático y fallback fotométrico.
+- 5 verticales visuales soportadas: NAIL_STUDIO, BROW_STUDIO, LASH_STUDIO, HAIR_STUDIO, BARBER_STUDIO (422 si SKIN_STUDIO).
+- Consentimiento explícito ZDR (403 SEC-MVP-04) y Eliminación 100% de EXIF/GPS (ImagePrivacySanitizer).
+- Soporta plantillas curadas SVG + parámetros (color/forma/tamaño/técnica/barba) sin fallo de Pillow.
+- Cupo estricto FinOps: máximo 3 pruebas IA por usuario en ventana móvil de 15 días (429) y Libro Mayor AICreditLedger (402).
+- Enrutador multi-proveedor Cloud ZDR (Nano Banana Pro / OpenRouter / OpenAI / Gemini) con ROLLBACK automático.
 """
 from __future__ import annotations
 
@@ -17,7 +17,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from uuid import UUID, uuid4
 
-from src.ai_engine.finops.credit_ledger import AICreditLedger, PublicTryOnAntiAbuseGate
+from src.ai_engine.finops.credit_ledger import (
+    AICreditLedger,
+    HD_QUOTA_WINDOW_DAYS,
+    MAX_USER_HD_PER_15_DAYS,
+    PublicTryOnAntiAbuseGate,
+)
 from src.ai_engine.privacy.consent_manager import ConsentRecord, LiteLLMZeroDataRetentionRouter
 from src.ai_engine.privacy.exif_stripper import ImagePrivacySanitizer, ImageRetentionTier
 from src.ai_engine.visual.colorimetry import ColorimetryEngine
@@ -29,7 +34,7 @@ try:
 except ImportError:
     Image = None
 
-HD_SUPPORTED_VERTICALS = {"NAIL_STUDIO", "BROW_STUDIO", "HAIR_STUDIO"}
+HD_SUPPORTED_VERTICALS = {"NAIL_STUDIO", "BROW_STUDIO", "LASH_STUDIO", "HAIR_STUDIO", "BARBER_STUDIO"}
 
 
 class UnsupportedHdVerticalError(ProblemDetails):
@@ -159,40 +164,80 @@ def _describe_reference_via_fal_vlm(
         return None
 
 
+_NAIL_DESIGN_INSTRUCTIONS = {
+    "FRANCES_CLASICO": "crisp clean white French manicure crescent tips over translucent blush pink base",
+    "MICRO_FRANCES": "ultra-thin delicate precision micro-French tips in the accent hex color over sheer base",
+    "GLAZED_PERLA": "sheer pearl glazed donut chrome mirror glaze catching natural specular light",
+    "BABY_BOOMER": "soft seamless milky pink-to-white airbrushed baby boomer ombre gradient",
+    "AURA_OMBRE": "dreamy glowing aura radial gradient center in the accent color softly diffusing outward",
+    "CAT_EYE": "magnetic velvet cat-eye shimmer diagonal light reflection with deep metallic depth",
+    "DETALLE_ORO": "refined thin 24k gold foil leaf flakes and micro metallic accents",
+    "MINIMAL_ART": "delicate minimalist fine-line nail art or pearl marble veining with salon precision",
+    "LISO_GLOSS": "flawless high-shine glossy gel polish evenly covering each nail bed",
+}
+
+
 def _build_beauty_edit_prompt(
     vertical_code: str,
     design_spec: Dict[str, Any],
     has_ref: bool,
     ref_description: Optional[str] = None,
 ) -> str:
-    design_name = str(design_spec.get("design_name") or "Natural Gloss")
+    design_name = str(design_spec.get("design_name") or "Estudio Natural")
+    design_code = str(design_spec.get("design_code") or "").upper()
     shape = str(design_spec.get("shape") or "NATURAL")
     length = str(design_spec.get("length") or "CORTO")
+    technique = str(design_spec.get("technique") or design_code or "").upper()
+    curl = str(design_spec.get("curl") or "C").upper()
+    effect = str(design_spec.get("effect") or design_code or "HIBRIDA").upper()
+    cut_style = str(design_spec.get("cut_style") or design_code or "MID_FADE").upper()
+    beard_style = str(design_spec.get("beard_style") or "").upper()
     target_hex = str(design_spec.get("target_hex") or "#8B2635")
+    accent_hex = str(design_spec.get("accent_hex") or "#FFFFFF")
     finish = str(design_spec.get("finish") or "gloss")
-    detail_clause = f" Design details to paint: {ref_description}." if ref_description else ""
+    detail_clause = f" Design details to render: {ref_description}." if ref_description else ""
 
     if vertical_code == "NAIL_STUDIO":
+        art_hint = _NAIL_DESIGN_INSTRUCTIONS.get(design_code, f"artisan manicure style '{design_name}'")
         base = (
             f"Edit ONLY the fingernails in the provided hand photo. "
             f"STRICTLY PRESERVE 100% of the original photo's exact camera framing, zoom level, background objects, skin tone, knuckles, creases, and lighting unchanged — do NOT zoom in, do NOT replace the hand or pose. "
-            f"Apply salon manicure '{design_name}', nail shape '{shape}', nail length '{length}', main color {target_hex}, finish '{finish}', "
-            f"with natural seamless cuticles and realistic gel shine.{detail_clause}"
+            f"Apply {art_hint} (design '{design_name}'), exact nail shape '{shape}', exact nail length '{length}', primary color {target_hex}, secondary accent color {accent_hex}, finish '{finish}', "
+            f"with seamless clean cuticles and natural gel reflections.{detail_clause}"
         )
     elif vertical_code == "BROW_STUDIO":
         base = (
             f"Edit ONLY the eyebrows in the provided portrait photo. "
-            f"STRICTLY PRESERVE 100% of the face, eyes, skin pores, hair, expression, camera framing and background unchanged. "
-            f"Shape and fill the eyebrows with '{design_name}' in pigment {target_hex}, realistic micro hair-strokes and clean arch.{detail_clause}"
+            f"STRICTLY PRESERVE 100% of the face, eyes, iris color, eyelashes, skin pores, forehead hair, expression, camera framing and background unchanged. "
+            f"Apply brow design '{design_name}', technique '{technique or 'HENNA'}' (feathered brushed-up hairs if LAMINADO/HIBRIDO, soft powder gradient if HENNA, crisp clean sculpted line if HILO/CERA), "
+            f"exact arch shape '{shape}', pigment color {target_hex} with realistic individual micro brow hairs.{detail_clause}"
+        )
+    elif vertical_code == "LASH_STUDIO":
+        base = (
+            f"Edit ONLY the eyelashes around the eyes in the provided portrait photo. "
+            f"STRICTLY PRESERVE 100% of the face, iris color, sclera, eyebrows, nose, skin texture, expression, framing and background unchanged. "
+            f"Apply eyelash design '{design_name}', lash effect '{effect}' (LIFTING curled natural lift, CLASICA 1:1 clean separated strands, HIBRIDA textured wet wispy spikes, VOLUMEN_RUSO soft fluffy fan density, or CAT_EYE elongated foxy outer corner), "
+            f"exact curl '{curl}', length '{length} mm', in realistic pigment tone {target_hex}.{detail_clause}"
+        )
+    elif vertical_code == "BARBER_STUDIO":
+        beard_clause = (
+            f" Also sculpt facial hair / beard into '{beard_style}' with sharp natural razor cheek/jawline contour matching {target_hex}."
+            if beard_style and beard_style not in ("SIN_CAMBIO", "NONE", "")
+            else " Keep existing facial hair clean and consistent with the person's face."
+        )
+        base = (
+            f"Edit ONLY the scalp haircut (and facial hair if specified) in the provided portrait photo. "
+            f"STRICTLY PRESERVE 100% of the person's face, eyes, nose, skin pores, ears, expression, clothing, camera framing and background unchanged. "
+            f"Apply modern barbershop style '{design_name}', cut geometry '{cut_style}' (crisp seamless fade transitions at temples/neck, clean textured top length '{length}'), hair color tone {target_hex}.{beard_clause}{detail_clause}"
         )
     else:
         base = (
             f"Edit ONLY the hair strands in the provided portrait photo. "
             f"STRICTLY PRESERVE 100% of the face, skin, eyes, clothing, framing and background unchanged. "
-            f"Apply '{design_name}' tone {target_hex} with realistic natural hair texture and light reflections.{detail_clause}"
+            f"Apply hair style '{design_name}', coloring technique '{technique or 'BALAYAGE'}', hair length/style '{length}', main tone {target_hex} and highlight tone {accent_hex} with realistic silk gloss.{detail_clause}"
         )
     if has_ref and not ref_description:
-        base += " Transfer only the nail/brow/hair color palette and artwork onto Image 1 without copying Image 2's hand or background."
+        base += " Transfer only the visual style and palette onto Image 1 without replacing the person, hand pose, or background."
     return base
 
 
@@ -464,13 +509,21 @@ def run_hd_tryon_pipeline(
         mask_bytes = _decode_b64_image(payload["mask_base64"], 2 * 1024 * 1024, "mask_base64")
 
     ref_bytes: Optional[bytes] = None
-    if payload.get("reference_image_base64"):
-        raw_ref = _decode_b64_image(payload["reference_image_base64"], 4 * 1024 * 1024, "reference_image_base64")
-        sanitized_ref = ImagePrivacySanitizer.ingest_and_sanitize(
-            raw_bytes=raw_ref,
-            retention_tier=ImageRetentionTier.TRYON_EPHEMERAL,
-        )
-        ref_bytes = sanitized_ref.clean_bytes
+    ref_raw_input = str(payload.get("reference_image_base64") or "").strip()
+    if ref_raw_input:
+        # Las plantillas SVG curadas se interpretan vía design_spec (sin pasar XML por Pillow)
+        is_svg_ref = ref_raw_input.lower().startswith("data:image/svg+xml")
+        if not is_svg_ref:
+            raw_ref = _decode_b64_image(ref_raw_input, 4 * 1024 * 1024, "reference_image_base64")
+            head_txt = raw_ref[:128].lstrip().lower()
+            if head_txt.startswith(b"<svg") or head_txt.startswith(b"<?xml"):
+                is_svg_ref = True
+            else:
+                sanitized_ref = ImagePrivacySanitizer.ingest_and_sanitize(
+                    raw_bytes=raw_ref,
+                    retention_tier=ImageRetentionTier.TRYON_EPHEMERAL,
+                )
+                ref_bytes = sanitized_ref.clean_bytes
 
     exif_tags_remaining = 0
     if Image is not None:
@@ -498,20 +551,20 @@ def run_hd_tryon_pipeline(
     provider_cfg = detect_configured_hd_provider()
     custom_hook = payload.get("_mock_cloud_renderer")
 
-    visitor_tier = "VERIFIED_CLIENT" if verified_client else "ANONYMOUS"
-    used_count = 0
+    visitor_tier = "VERIFIED_CLIENT" if verified_client else "GUEST"
+    gate_key = (
+        f"user:{verified_client['phone_e164']}"
+        if verified_client
+        else f"guest:{turnstile_tok}"
+    )
 
-    def _check_and_increment_visitor() -> int:
-        if verified_client:
-            return anti_abuse_gate.record_otp_trial(verified_client["phone_e164"])
-        return anti_abuse_gate.record_anonymous_trial(turnstile_tok)
-
-    # Validar cupo 2+3 antes de ejecutar la llamada Cloud real
+    # Validar cupo estricto 3 pruebas / 15 días antes de ejecutar llamada Cloud real
     if provider_cfg or custom_hook is not None:
-        used_count = _check_and_increment_visitor()
+        anti_abuse_gate.record_user_trial(gate_key)
     else:
-        # Sin clave Cloud: no cobrar crédito ni descontar cupo gratuito del visitante
+        # Sin clave Cloud: no cobrar crédito ni descontar cupo del usuario
         ledger.rollback_credit(corr_id, "HD_VISUAL_TRYON", 1)
+        quota_now = anti_abuse_gate.get_quota_status(gate_key)
         rendered_b64 = _photometric_server_fallback(sanitized_photo.clean_bytes, mask_bytes, target_hex)
         audit_ledger.append(
             tenant_id=UUID(tenant["tenant_id"]),
@@ -545,7 +598,11 @@ def run_hd_tryon_pipeline(
                 "credits_charged": 0,
                 "salon_credits_remaining": ledger.available_balance,
                 "visitor_tier": visitor_tier,
-                "visitor_hd_remaining": 3 if verified_client else 2,
+                "visitor_hd_limit": quota_now["limit"],
+                "visitor_hd_used": quota_now["used"],
+                "visitor_hd_remaining": quota_now["remaining"],
+                "window_days": HD_QUOTA_WINDOW_DAYS,
+                "next_reset_at": quota_now["next_reset_at"],
             },
             "fallback_reason": "Configura FAL_KEY (Nano Banana Pro), OPENROUTER_API_KEY, OPENAI_API_KEY o GEMINI_API_KEY en Render.",
         }
@@ -578,14 +635,14 @@ def run_hd_tryon_pipeline(
             raise RuntimeError("El proveedor no devolvió una imagen generada.")
 
         ledger.commit_credit(corr_id, "HD_VISUAL_TRYON", 1)
-        max_cap = 3 if verified_client else 2
+        quota_after = anti_abuse_gate.get_quota_status(gate_key)
         audit_ledger.append(
             tenant_id=UUID(tenant["tenant_id"]),
             actor_id=verified_client["client_id"] if verified_client else "anonymous",
             actor_role="CLIENT",
             action="AI_TRYON_HD_COMMITTED",
             resource=f"tenant:{tenant['slug']}/vertical:{vertical}",
-            details={"credits_charged": 1, "zdr": True},
+            details={"credits_charged": 1, "zdr": True, "remaining_15d": quota_after["remaining"]},
         )
         return {
             "tryon_session_id": str(uuid4()),
@@ -611,16 +668,18 @@ def run_hd_tryon_pipeline(
                 "credits_charged": 1,
                 "salon_credits_remaining": ledger.available_balance,
                 "visitor_tier": visitor_tier,
-                "visitor_hd_remaining": max(0, max_cap - used_count),
+                "visitor_hd_limit": quota_after["limit"],
+                "visitor_hd_used": quota_after["used"],
+                "visitor_hd_remaining": quota_after["remaining"],
+                "window_days": HD_QUOTA_WINDOW_DAYS,
+                "next_reset_at": quota_after["next_reset_at"],
             },
             "fallback_reason": None,
         }
     except Exception as exc:
         ledger.rollback_credit(corr_id, "HD_VISUAL_TRYON", 1)
-        # Revertir también el incremento del gate 2+3 ante fallo técnico
-        gate_key = verified_client["phone_e164"] if verified_client else turnstile_tok
-        if gate_key in anti_abuse_gate._trials and anti_abuse_gate._trials[gate_key] > 0:
-            anti_abuse_gate._trials[gate_key] -= 1
+        anti_abuse_gate.rollback_last_trial(gate_key)
+        quota_rb = anti_abuse_gate.get_quota_status(gate_key)
         rendered_b64 = _photometric_server_fallback(sanitized_photo.clean_bytes, mask_bytes, target_hex)
         audit_ledger.append(
             tenant_id=UUID(tenant["tenant_id"]),
@@ -630,8 +689,6 @@ def run_hd_tryon_pipeline(
             resource=f"tenant:{tenant['slug']}/vertical:{vertical}",
             details={"error": str(exc)[:120]},
         )
-        max_cap = 3 if verified_client else 2
-        current_used = anti_abuse_gate._trials.get(gate_key, 0)
         return {
             "tryon_session_id": str(uuid4()),
             "correlation_id": str(corr_id),
@@ -640,7 +697,7 @@ def run_hd_tryon_pipeline(
             "provider_used": "fallback-u1-photometric",
             "rendered_image_data_url": rendered_b64,
             "sas_preview_url": None,
-            "delta_e00": 1.6,
+            "delta_e00": 1.9,
             "privacy": {
                 "exif_gps_stripped": exif_tags_remaining == 0,
                 "exif_tags_remaining": exif_tags_remaining,
@@ -656,7 +713,11 @@ def run_hd_tryon_pipeline(
                 "credits_charged": 0,
                 "salon_credits_remaining": ledger.available_balance,
                 "visitor_tier": visitor_tier,
-                "visitor_hd_remaining": max(0, max_cap - current_used),
+                "visitor_hd_limit": quota_rb["limit"],
+                "visitor_hd_used": quota_rb["used"],
+                "visitor_hd_remaining": quota_rb["remaining"],
+                "window_days": HD_QUOTA_WINDOW_DAYS,
+                "next_reset_at": quota_rb["next_reset_at"],
             },
-            "fallback_reason": f"Fallback automático aplicado sin cobro de crédito ({str(exc)[:80]}).",
+            "fallback_reason": "No pudimos completar el diseño con IA en este momento; no se consumió tu cupo.",
         }

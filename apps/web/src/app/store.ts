@@ -4,6 +4,7 @@ import type {
   BootstrapPayload,
   ClientProfile,
   DetectedAnchors,
+  HdQuotaStatus,
   NavTab,
   VerticalCode,
 } from './types';
@@ -28,8 +29,8 @@ interface AppState {
   nail: { shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
   brow: { arch: string; technique: string; pigmentId: string; showGoldenRatio: boolean };
   lash: { curl: string; effect: string; length: string; toneId: string; careAck: boolean };
-  hair: { technique: string; familyId: string; colorId: string; currentLevel: number };
-  barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
+  hair: { technique: string; length: string; familyId: string; colorId: string; currentLevel: number };
+  barber: { cutStyle: string; beardStyle: string; beardRitual: boolean; hotTowel: boolean; toneId: string };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
 
   // Foto propia aislada por grupo anatómico (hand vs face), landmarks y diseño
@@ -40,11 +41,13 @@ interface AppState {
   inspirationTextureCanvas: HTMLCanvasElement | null;
   inspirationPalette: string[];
   inspirationTitle: string | null;
+  inspirationDesignCode: string | null;
   customColorHex: string | null;
   accentColorHex: string | null;
   nailSizeScale: number;
   hdRenderedCanvas: HTMLCanvasElement | null;
   hdModeLabel: string | null;
+  hdQuota: HdQuotaStatus | null;
   anchorsByVertical: Partial<Record<VerticalCode, DetectedAnchors>>;
   selectedNailIdx: number;
   splitPct: number;
@@ -75,11 +78,13 @@ interface AppState {
     palette?: string[];
     title?: string | null;
     accentHex?: string | null;
+    designCode?: string | null;
   }) => void;
   setCustomColorHex: (hex: string | null) => void;
   setAccentColorHex: (hex: string | null) => void;
   setNailSizeScale: (scale: number) => void;
   setHdRenderedCanvas: (canvas: HTMLCanvasElement | null, label?: string | null) => void;
+  setHdQuota: (q: HdQuotaStatus | null) => void;
   setAnchorsForVertical: (v: VerticalCode, anchors: DetectedAnchors) => void;
   setSelectedNailIdx: (idx: number) => void;
   setSplitPct: (pct: number) => void;
@@ -140,14 +145,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   hair: {
     technique: 'BALAYAGE',
+    length: 'MEDIO',
     familyId: 'rubios',
     colorId: 'h-73',
     currentLevel: 3,
   },
   barber: {
     cutStyle: 'MID_FADE',
+    beardStyle: 'PERFILADA_FADE',
     beardRitual: false,
     hotTowel: false,
+    toneId: 'bar-natural',
   },
   skin: {
     skinType: 'MIXTA',
@@ -162,15 +170,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   inspirationTextureCanvas: null,
   inspirationPalette: [],
   inspirationTitle: null,
+  inspirationDesignCode: null,
   customColorHex: null,
   accentColorHex: null,
   nailSizeScale: 1.0,
   hdRenderedCanvas: null,
   hdModeLabel: null,
+  hdQuota: null,
   anchorsByVertical: {},
   selectedNailIdx: -1,
   splitPct: 18,
-  aiStatusText: 'Toca tu foto o busca un diseño para probarlo',
+  aiStatusText: 'Toma tu foto, configura tu diseño y aplica con IA',
 
   setSlug: (slug) => set({ slug }),
   setBootstrap: (bootstrap) => {
@@ -182,6 +192,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       error: null,
       activeVertical: active,
       selectedServiceIds: firstSrv ? [firstSrv.id] : [],
+      hdQuota: bootstrap.hd_quota || null,
     });
   },
   setLoading: (loading) => set({ loading }),
@@ -224,7 +235,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   patchBrow: (p) => set((s) => ({ brow: { ...s.brow, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchLash: (p) => set((s) => ({ lash: { ...s.lash, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchHair: (p) => set((s) => ({ hair: { ...s.hair, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
-  patchBarber: (p) => set((s) => ({ barber: { ...s.barber, ...p } })),
+  patchBarber: (p) => set((s) => ({ barber: { ...s.barber, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchSkin: (p) => set((s) => ({ skin: { ...s.skin, ...p } })),
 
   setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) =>
@@ -244,12 +255,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         hdModeLabel: null,
       };
     }),
-  setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null, accentHex = null }) =>
+  setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null, accentHex = null, designCode = null }) =>
     set({
       inspirationDataUrl: dataUrl,
       inspirationTextureCanvas: textureCanvas,
       inspirationPalette: palette,
       inspirationTitle: title,
+      inspirationDesignCode: designCode,
       accentColorHex: accentHex ?? palette[1] ?? null,
       hdRenderedCanvas: null,
       hdModeLabel: null,
@@ -258,6 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setAccentColorHex: (accentColorHex) => set({ accentColorHex, hdRenderedCanvas: null, hdModeLabel: null }),
   setNailSizeScale: (nailSizeScale) => set({ nailSizeScale, hdRenderedCanvas: null, hdModeLabel: null }),
   setHdRenderedCanvas: (hdRenderedCanvas, hdModeLabel = null) => set({ hdRenderedCanvas, hdModeLabel }),
+  setHdQuota: (hdQuota) => set({ hdQuota }),
   setAnchorsForVertical: (v, anchors) =>
     set((s) => ({ anchorsByVertical: { ...s.anchorsByVertical, [v]: anchors } })),
   setSelectedNailIdx: (selectedNailIdx) => set({ selectedNailIdx }),

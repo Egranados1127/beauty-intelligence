@@ -66,7 +66,7 @@ VERTICAL_SEARCH_META: Dict[str, Dict[str, Any]] = {
         "default_query": "barber haircut fade beard",
         "wiki_query": "haircut barber beard",
         "label": "Barbería & Barba",
-        "quick_tags": ["Todos", "Mid Fade", "Taper", "High Fade", "Mullet", "Barba"],
+        "quick_tags": ["Todos", "Mid Fade", "Taper", "High Fade", "Crop", "Mullet", "Barba", "Buzz"],
         "ai_prompt_base": "editorial barbershop portrait showing crisp modern men fade haircut and sharp sculpted beard, studio lighting",
     },
     "SKIN_STUDIO": {
@@ -150,16 +150,150 @@ def _svg_nail_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
+def _svg_brow_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
+    """Ilustración macro editorial de ceja diseñada y mirada natural."""
+    arch_y = "54" if pattern in ("ARCH", "HIBRIDO") else ("68" if pattern == "RECTA" else "60")
+    hair_strokes = "".join(
+        f'<path d="M{38 + i * 8} {86 - (i % 3) * 2} Q{42 + i * 8} {64 - int(arch_y) // 10 + (i // 4) * 2} {48 + i * 8} {58 + abs(7 - i) * 2}" '
+        f'stroke="{bg_hex}" stroke-width="{2.4 if pattern == "FEATHER" else 1.8}" stroke-linecap="round" fill="none" opacity="0.92"/>'
+        for i in range(16)
+    )
+    powder_fill = (
+        f'<path d="M34 86 Q96 {arch_y} 168 78 Q126 68 88 {arch_y} Q56 68 34 86 Z" fill="url(#browOmbre)" opacity="0.72"/>'
+    )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        f'<defs>'
+        f'<linearGradient id="skinB" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F6EAE2"/><stop offset="100%" stop-color="#E3C4B0"/></linearGradient>'
+        f'<linearGradient id="browOmbre" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="{accent_hex}" stop-opacity="0.45"/><stop offset="60%" stop-color="{bg_hex}"/><stop offset="100%" stop-color="{bg_hex}"/></linearGradient>'
+        f'</defs>'
+        f'<rect width="200" height="200" fill="url(#skinB)"/>'
+        f'<path d="M24 128 Q98 98 176 126 Q98 156 24 128 Z" fill="#FFFFFF" opacity="0.9"/>'
+        f'<circle cx="100" cy="126" r="21" fill="#5D4234"/><circle cx="100" cy="126" r="10" fill="#1C1917"/>'
+        f'<circle cx="107" cy="119" r="4" fill="#FFFFFF" opacity="0.85"/>'
+        f'<path d="M24 126 Q98 96 176 125" stroke="#29221F" stroke-width="4" stroke-linecap="round" fill="none"/>'
+        f'{powder_fill}{hair_strokes}'
+        f'<path d="M36 92 Q98 76 168 85" stroke="#FFF9F5" stroke-width="2" fill="none" opacity="0.5"/>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def _svg_lash_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
+    """Ilustración macro editorial de ojo y abanico de pestañas."""
+    is_foxy = pattern in ("FOXY", "CAT_EYE")
+    is_wet = pattern == "WET"
+    count = 20 if not is_wet else 14
+    lashes = []
+    for i in range(count):
+        t = i / max(1, count - 1)
+        x0 = 32 + t * 136
+        y0 = 112 - Math_sin_approx(t) * 26
+        boost = (0.65 + t * 0.85) if is_foxy else (0.75 + Math_sin_approx(t) * 0.5)
+        length = (46 if pattern == "VOLUMEN" else 38) * boost
+        dx = (t - 0.35) * (34 if is_foxy else 22)
+        sw = 2.6 if is_wet or pattern == "VOLUMEN" else 1.7
+        lashes.append(
+            f'<path d="M{x0:.1f} {y0:.1f} Q{x0 + dx * 0.45:.1f} {y0 - length * 0.6:.1f} {x0 + dx:.1f} {y0 - length:.1f}" '
+            f'stroke="{bg_hex}" stroke-width="{sw}" stroke-linecap="round" fill="none" opacity="0.92"/>'
+        )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        f'<defs><linearGradient id="skinL" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F7EDE6"/><stop offset="100%" stop-color="#E2C3AF"/></linearGradient></defs>'
+        f'<rect width="200" height="200" fill="url(#skinL)"/>'
+        f'<path d="M26 118 Q100 72 174 118 Q100 160 26 118 Z" fill="#FFFFFF" opacity="0.94"/>'
+        f'<circle cx="100" cy="116" r="24" fill="#6B4C38"/><circle cx="100" cy="116" r="11" fill="#181516"/>'
+        f'<circle cx="108" cy="108" r="4.5" fill="#FFFFFF" opacity="0.88"/>'
+        f'{"".join(lashes)}'
+        f'<path d="M28 118 Q100 76 172 117" stroke="{accent_hex}" stroke-width="3.5" stroke-linecap="round" fill="none"/>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def Math_sin_approx(t: float) -> float:
+    return 4.0 * t * (1.0 - t)
+
+
+def _svg_hair_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
+    """Ilustración editorial de melena con mechas/balayage y brillo seda."""
+    ribbons = ""
+    if pattern in ("BALAYAGE", "BABYLIGHTS", "OMBRE"):
+        ribbons = (
+            f'<path d="M62 84 C54 128, 70 162, 58 198" stroke="{accent_hex}" stroke-width="11" stroke-linecap="round" fill="none" opacity="0.85"/>'
+            f'<path d="M138 84 C146 128, 130 162, 142 198" stroke="{accent_hex}" stroke-width="11" stroke-linecap="round" fill="none" opacity="0.85"/>'
+            f'<path d="M84 96 C78 138, 92 170, 82 198" stroke="{accent_hex}" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.68"/>'
+            f'<path d="M118 96 C124 138, 110 170, 120 198" stroke="{accent_hex}" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.68"/>'
+        )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        f'<defs>'
+        f'<linearGradient id="bgH" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FAF6F2"/><stop offset="100%" stop-color="#EDE3DA"/></linearGradient>'
+        f'<linearGradient id="hairG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="{bg_hex}"/><stop offset="100%" stop-color="{accent_hex if pattern == "OMBRE" else bg_hex}"/></linearGradient>'
+        f'</defs>'
+        f'<rect width="200" height="200" fill="url(#bgH)"/>'
+        f'<path d="M36 200 C34 110, 48 26, 100 24 C152 26, 166 110, 164 200 Z" fill="url(#hairG)"/>'
+        f'<ellipse cx="100" cy="112" rx="34" ry="44" fill="#EAC8B4"/>'
+        f'<path d="M52 200 C50 112, 64 42, 100 38 C136 42, 150 112, 148 200 C138 148, 130 96, 100 84 C70 96, 62 148, 52 200 Z" fill="url(#hairG)"/>'
+        f'{ribbons}'
+        f'<path d="M54 78 Q100 58 146 78" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.34"/>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def _svg_barber_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
+    """Ilustración editorial de corte masculino (Fade/Taper/Crop/Mullet) y barba perfilada."""
+    fade_y = "82" if "HIGH" in pattern else ("98" if "LOW" in pattern else "90")
+    beard = (
+        f'<path d="M68 122 L72 152 Q100 176 128 152 L132 122 Q126 144 100 148 Q74 144 68 122 Z" fill="{bg_hex}" opacity="0.9"/>'
+        f'<path d="M84 138 Q100 132 116 138" stroke="{bg_hex}" stroke-width="5" stroke-linecap="round" fill="none"/>'
+        if "SIN" not in pattern
+        else ""
+    )
+    nape = (
+        f'<path d="M62 104 L52 168 L74 168 L72 112 Z" fill="{bg_hex}"/>'
+        if "MULLET" in pattern
+        else ""
+    )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        f'<defs>'
+        f'<linearGradient id="bgBar" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#F4F1ED"/><stop offset="100%" stop-color="#E4DDD6"/></linearGradient>'
+        f'<linearGradient id="fadeG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="{bg_hex}"/><stop offset="70%" stop-color="{accent_hex}"/><stop offset="100%" stop-color="#E5C5B2"/></linearGradient>'
+        f'</defs>'
+        f'<rect width="200" height="200" fill="url(#bgBar)"/>'
+        f'{nape}'
+        f'<path d="M78 152 L78 195 L122 195 L122 152 Z" fill="#DDB6A0"/>'
+        f'<rect x="66" y="48" width="68" height="114" rx="34" fill="#E9C7B3"/>'
+        f'<path d="M64 {fade_y} C64 42, 136 42, 136 {fade_y} L134 114 L66 114 Z" fill="url(#fadeG)"/>'
+        f'<path d="M64 76 C66 30, 134 30, 136 76 C120 66, 80 66, 64 76 Z" fill="{bg_hex}"/>'
+        f'{beard}'
+        f'<path d="M70 58 Q100 44 130 58" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.28"/>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
 def _svg_swatch_card(vertical: str, bg_hex: str, accent_hex: str, pattern: str) -> str:
     if vertical == "NAIL_STUDIO":
         return _svg_nail_editorial_card(bg_hex, accent_hex, pattern)
+    if vertical == "BROW_STUDIO":
+        return _svg_brow_editorial_card(bg_hex, accent_hex, pattern)
+    if vertical == "LASH_STUDIO":
+        return _svg_lash_editorial_card(bg_hex, accent_hex, pattern)
+    if vertical == "HAIR_STUDIO":
+        return _svg_hair_editorial_card(bg_hex, accent_hex, pattern)
+    if vertical == "BARBER_STUDIO":
+        return _svg_barber_editorial_card(bg_hex, accent_hex, pattern)
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
         f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
         f'<stop offset="0%" stop-color="{bg_hex}"/><stop offset="100%" stop-color="{accent_hex}"/>'
         f'</linearGradient></defs>'
         f'<rect width="200" height="200" fill="url(#g)"/>'
-        f'<ellipse cx="75" cy="70" rx="52" ry="30" fill="#FFFFFF" opacity="0.22"/>'
+        f'<circle cx="100" cy="96" r="48" fill="#FFF8F4" opacity="0.55"/>'
+        f'<ellipse cx="82" cy="76" rx="28" ry="16" fill="#FFFFFF" opacity="0.45"/>'
         f'</svg>'
     )
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -193,36 +327,60 @@ CURATED_INSPIRATION: Dict[str, List[Dict[str, Any]]] = {
         {"id": "cur-n24", "title": "Menta Pistacho Glazed", "hex": "#B8D8BA", "accent_hex": "#FFFFFF", "design_code": "GLAZED_PERLA", "shape": "NATURAL", "pattern": "CHROME", "tags": ["glazed", "menta", "pastel"]},
     ],
     "BROW_STUDIO": [
-        {"id": "cur-b1", "title": "Laminado Pluma Orgánico", "hex": "#5C4233", "accent_hex": "#8B6C58", "design_code": "LAMINADO", "shape": "NATURAL", "pattern": "GLAZED", "tags": ["laminado", "natural", "organica"]},
+        {"id": "cur-b1", "title": "Laminado Pluma Orgánico", "hex": "#5C4233", "accent_hex": "#8B6C58", "design_code": "LAMINADO", "shape": "NATURAL", "pattern": "FEATHER", "tags": ["laminado", "natural", "organica"]},
         {"id": "cur-b2", "title": "Henna Castaño Soft", "hex": "#6A4B3A", "accent_hex": "#A17F6B", "design_code": "HENNA", "shape": "SUAVE", "pattern": "OMBRE", "tags": ["henna", "castano"]},
-        {"id": "cur-b3", "title": "Microshading Definido", "hex": "#3E2B22", "accent_hex": "#6B4F41", "design_code": "HIBRIDO", "shape": "ARQUEADA", "pattern": "OMBRE", "tags": ["microshading", "definida"]},
-        {"id": "cur-b4", "title": "Hilo Orgánico Limpio", "hex": "#7B5E48", "accent_hex": "#A88D77", "design_code": "DEPILACION_HILO", "shape": "NATURAL", "pattern": "GLAZED", "tags": ["natural"]},
-        {"id": "cur-b5", "title": "Laminado + Tinte Chocolate", "hex": "#4D3326", "accent_hex": "#7D5540", "design_code": "HIBRIDO", "shape": "SUAVE", "pattern": "OMBRE", "tags": ["laminado", "henna"]},
-        {"id": "cur-b6", "title": "Cejas Rectas Koreanas", "hex": "#5C493E", "accent_hex": "#8F7A66", "design_code": "HENNA", "shape": "RECTA", "pattern": "GLAZED", "tags": ["natural", "henna"]},
+        {"id": "cur-b3", "title": "Microshading Definido", "hex": "#3E2B22", "accent_hex": "#6B4F41", "design_code": "HIBRIDO", "shape": "ARQUEADA", "pattern": "ARCH", "tags": ["microshading", "definida"]},
+        {"id": "cur-b4", "title": "Hilo Orgánico Limpio", "hex": "#7B5E48", "accent_hex": "#A88D77", "design_code": "DEPILACION_HILO", "shape": "NATURAL", "pattern": "FEATHER", "tags": ["natural"]},
+        {"id": "cur-b5", "title": "Laminado + Tinte Chocolate", "hex": "#4D3326", "accent_hex": "#7D5540", "design_code": "HIBRIDO", "shape": "SUAVE", "pattern": "HIBRIDO", "tags": ["laminado", "henna"]},
+        {"id": "cur-b6", "title": "Cejas Rectas Koreanas", "hex": "#5C493E", "accent_hex": "#8F7A66", "design_code": "HENNA", "shape": "RECTA", "pattern": "RECTA", "tags": ["natural", "henna"]},
+        {"id": "cur-b7", "title": "Fox Brow Elevada", "hex": "#4A3224", "accent_hex": "#7E5D49", "design_code": "LAMINADO", "shape": "ARQUEADA", "pattern": "ARCH", "tags": ["laminado", "definida"]},
+        {"id": "cur-b8", "title": "Henna Ombré Rubia Cenizo", "hex": "#8F7A66", "accent_hex": "#B5A18D", "design_code": "HENNA", "shape": "SUAVE", "pattern": "OMBRE", "tags": ["henna", "natural"]},
+        {"id": "cur-b9", "title": "Diseño Visagismo Espresso", "hex": "#36251E", "accent_hex": "#664E43", "design_code": "CERA", "shape": "ARQUEADA", "pattern": "ARCH", "tags": ["definida"]},
+        {"id": "cur-b10", "title": "Laminado Brushed Caramel", "hex": "#754E35", "accent_hex": "#A67C52", "design_code": "LAMINADO", "shape": "SUAVE", "pattern": "FEATHER", "tags": ["laminado", "organica"]},
+        {"id": "cur-b11", "title": "Nanopelo Natural Suave", "hex": "#5C4233", "accent_hex": "#8D705F", "design_code": "HIBRIDO", "shape": "NATURAL", "pattern": "FEATHER", "tags": ["natural", "microshading"]},
+        {"id": "cur-b12", "title": "Clean Bride Negro Suave", "hex": "#231D1B", "accent_hex": "#524642", "design_code": "DEPILACION_HILO", "shape": "SUAVE", "pattern": "ARCH", "tags": ["definida", "natural"]},
     ],
     "LASH_STUDIO": [
-        {"id": "cur-l1", "title": "Lifting Curva C Natural", "hex": "#1C1817", "accent_hex": "#57534E", "design_code": "NATURAL", "shape": "C", "pattern": "GLAZED", "tags": ["lifting", "natural"]},
-        {"id": "cur-l2", "title": "Efecto Wet Estilizado", "hex": "#151212", "accent_hex": "#3F3838", "design_code": "WET", "shape": "CC", "pattern": "GLAZED", "tags": ["wet", "foxy"]},
-        {"id": "cur-l3", "title": "Híbridas Café Espresso", "hex": "#4A352A", "accent_hex": "#7D5D4B", "design_code": "HIBRIDA", "shape": "C", "pattern": "OMBRE", "tags": ["hibridas", "cafe"]},
-        {"id": "cur-l4", "title": "Volumen Ligero Seda", "hex": "#181414", "accent_hex": "#4B3F42", "design_code": "VOLUMEN", "shape": "D", "pattern": "GLAZED", "tags": ["volumen"]},
-        {"id": "cur-l5", "title": "Foxy Eye Curva L", "hex": "#1F1A18", "accent_hex": "#57534E", "design_code": "CAT_EYE", "shape": "L", "pattern": "OMBRE", "tags": ["foxy"]},
-        {"id": "cur-l6", "title": "Clásicas 1:1 Negro Carbón", "hex": "#111111", "accent_hex": "#44403C", "design_code": "CLASICA", "shape": "C", "pattern": "GLAZED", "tags": ["natural", "lifting"]},
+        {"id": "cur-l1", "title": "Lifting Curva C Natural", "hex": "#1C1817", "accent_hex": "#57534E", "design_code": "LIFTING", "shape": "C", "pattern": "CLASICA", "tags": ["lifting", "natural"]},
+        {"id": "cur-l2", "title": "Efecto Wet Look Spiky", "hex": "#151212", "accent_hex": "#3F3838", "design_code": "HIBRIDA", "shape": "CC", "pattern": "WET", "tags": ["wet", "foxy"]},
+        {"id": "cur-l3", "title": "Híbridas Café Espresso", "hex": "#4A352A", "accent_hex": "#7D5D4B", "design_code": "HIBRIDA", "shape": "C", "pattern": "WET", "tags": ["hibridas", "cafe"]},
+        {"id": "cur-l4", "title": "Volumen Ruso Seda", "hex": "#181414", "accent_hex": "#4B3F42", "design_code": "VOLUMEN_RUSO", "shape": "D", "pattern": "VOLUMEN", "tags": ["volumen"]},
+        {"id": "cur-l5", "title": "Foxy Eye Curva L", "hex": "#1F1A18", "accent_hex": "#57534E", "design_code": "CAT_EYE", "shape": "L", "pattern": "FOXY", "tags": ["foxy"]},
+        {"id": "cur-l6", "title": "Clásicas 1:1 Negro Carbón", "hex": "#111111", "accent_hex": "#44403C", "design_code": "CLASICA", "shape": "C", "pattern": "CLASICA", "tags": ["natural", "lifting"]},
+        {"id": "cur-l7", "title": "Wispy Kim-K Estilizada", "hex": "#181516", "accent_hex": "#594A4D", "design_code": "HIBRIDA", "shape": "CC", "pattern": "WET", "tags": ["hibridas", "wet"]},
+        {"id": "cur-l8", "title": "Cat-Eye Negro Intenso", "hex": "#121011", "accent_hex": "#3F383A", "design_code": "CAT_EYE", "shape": "CC", "pattern": "FOXY", "tags": ["foxy"]},
+        {"id": "cur-l9", "title": "Muñeca Doll Curva D", "hex": "#191516", "accent_hex": "#4E4246", "design_code": "VOLUMEN_RUSO", "shape": "D", "pattern": "VOLUMEN", "tags": ["volumen"]},
+        {"id": "cur-l10", "title": "Lifting Tinte Chocolate", "hex": "#3B2820", "accent_hex": "#6E4D3E", "design_code": "LIFTING", "shape": "B", "pattern": "CLASICA", "tags": ["lifting", "cafe"]},
+        {"id": "cur-l11", "title": "Anime Look Definido", "hex": "#141213", "accent_hex": "#484042", "design_code": "HIBRIDA", "shape": "CC", "pattern": "WET", "tags": ["wet", "hibridas"]},
+        {"id": "cur-l12", "title": "Volumen Ligero Toque Berenjena", "hex": "#3B1F38", "accent_hex": "#6B3D66", "design_code": "VOLUMEN_RUSO", "shape": "C", "pattern": "VOLUMEN", "tags": ["volumen", "hibridas"]},
     ],
     "HAIR_STUDIO": [
-        {"id": "cur-h1", "title": "Balayage Miel Dorado", "hex": "#C89B5B", "accent_hex": "#EAD1A7", "design_code": "BALAYAGE", "shape": "MEDIO", "pattern": "OMBRE", "tags": ["balayage", "rubio"]},
-        {"id": "cur-h2", "title": "Rubio Beige Perla", "hex": "#D8C7AE", "accent_hex": "#F1E8D8", "design_code": "BABYLIGHTS", "shape": "MEDIO", "pattern": "GLAZED", "tags": ["rubio", "perla"]},
-        {"id": "cur-h3", "title": "Castaño Avellana Gloss", "hex": "#7A5238", "accent_hex": "#B58969", "design_code": "BANO_COLOR", "shape": "MEDIO", "pattern": "GLAZED", "tags": ["avellana"]},
-        {"id": "cur-h4", "title": "Cobrizo Terracota", "hex": "#B55233", "accent_hex": "#DF825F", "design_code": "TINTE_GLOBAL", "shape": "MEDIO", "pattern": "OMBRE", "tags": ["cobrizo"]},
-        {"id": "cur-h5", "title": "Chocolate Espresso", "hex": "#3F261A", "accent_hex": "#6E4A36", "design_code": "BANO_COLOR", "shape": "MEDIO", "pattern": "GLAZED", "tags": ["chocolate"]},
-        {"id": "cur-h6", "title": "Caramelo Toffee Babylights", "hex": "#A96E42", "accent_hex": "#D9A477", "design_code": "BABYLIGHTS", "shape": "MEDIO", "pattern": "OMBRE", "tags": ["balayage", "avellana"]},
-        {"id": "cur-h7", "title": "Negro Azabache Espejo", "hex": "#161416", "accent_hex": "#3F3F46", "design_code": "BANO_COLOR", "shape": "MEDIO", "pattern": "GLAZED", "tags": ["negro"]},
+        {"id": "cur-h1", "title": "Balayage Miel Dorado", "hex": "#C89B5B", "accent_hex": "#EAD1A7", "design_code": "BALAYAGE", "shape": "MEDIO", "pattern": "BALAYAGE", "tags": ["balayage", "rubio"]},
+        {"id": "cur-h2", "title": "Babylights Rubio Perla", "hex": "#D8C7AE", "accent_hex": "#F1E8D8", "design_code": "BABYLIGHTS", "shape": "LARGO", "pattern": "BABYLIGHTS", "tags": ["rubio", "perla"]},
+        {"id": "cur-h3", "title": "Castaño Avellana Gloss", "hex": "#7A5238", "accent_hex": "#B58969", "design_code": "GLOSS", "shape": "MEDIO", "pattern": "BABYLIGHTS", "tags": ["avellana"]},
+        {"id": "cur-h4", "title": "Cobrizo Terracota Vogue", "hex": "#B55233", "accent_hex": "#DF825F", "design_code": "COLOR_GLOBAL", "shape": "LARGO", "pattern": "OMBRE", "tags": ["cobrizo"]},
+        {"id": "cur-h5", "title": "Chocolate Espresso Brillo", "hex": "#3F261A", "accent_hex": "#6E4A36", "design_code": "GLOSS", "shape": "MEDIO", "pattern": "GLOSS", "tags": ["chocolate"]},
+        {"id": "cur-h6", "title": "Caramelo Toffee Melt", "hex": "#A96E42", "accent_hex": "#D9A477", "design_code": "BALAYAGE", "shape": "LARGO", "pattern": "BALAYAGE", "tags": ["balayage", "avellana"]},
+        {"id": "cur-h7", "title": "Negro Azabache Espejo", "hex": "#161416", "accent_hex": "#3F3F46", "design_code": "GLOSS", "shape": "CORTO", "pattern": "GLOSS", "tags": ["negro"]},
+        {"id": "cur-h8", "title": "Rubio Champagne Frío", "hex": "#DDD0BC", "accent_hex": "#F5EFE6", "design_code": "MATIZACION", "shape": "MEDIO", "pattern": "BABYLIGHTS", "tags": ["rubio", "perla"]},
+        {"id": "cur-h9", "title": "Ginger Miel Luminoso", "hex": "#CE7E49", "accent_hex": "#EBA87A", "design_code": "COLOR_GLOBAL", "shape": "MEDIO", "pattern": "BALAYAGE", "tags": ["cobrizo", "rubio"]},
+        {"id": "cur-h10", "title": "Rojo Borgoña Velvet", "hex": "#7A1F2B", "accent_hex": "#B23A4A", "design_code": "COLOR_GLOBAL", "shape": "LARGO", "pattern": "OMBRE", "tags": ["cobrizo", "chocolate"]},
+        {"id": "cur-h11", "title": "Moreno Iluminado Canela", "hex": "#4A2E20", "accent_hex": "#A67C52", "design_code": "BALAYAGE", "shape": "LARGO", "pattern": "BALAYAGE", "tags": ["chocolate", "avellana"]},
+        {"id": "cur-h12", "title": "Platino Ice Bob Gloss", "hex": "#E6DFD3", "accent_hex": "#FFFFFF", "design_code": "MATIZACION", "shape": "CORTO", "pattern": "GLOSS", "tags": ["rubio", "perla"]},
     ],
     "BARBER_STUDIO": [
-        {"id": "cur-bar1", "title": "Mid Fade + Barba Perfilada", "hex": "#2F2A28", "accent_hex": "#78716C", "design_code": "MID_FADE", "shape": "MID_FADE", "pattern": "OMBRE", "tags": ["mid fade", "barba"]},
-        {"id": "cur-bar2", "title": "Low Taper Limpio", "hex": "#44403C", "accent_hex": "#A8A29E", "design_code": "TAPER_FADE", "shape": "TAPER_FADE", "pattern": "GLAZED", "tags": ["taper"]},
-        {"id": "cur-bar3", "title": "High Skin Fade Texturizado", "hex": "#1C1917", "accent_hex": "#57534E", "design_code": "HIGH_FADE", "shape": "HIGH_FADE", "pattern": "OMBRE", "tags": ["high fade"]},
-        {"id": "cur-bar4", "title": "Modern Mullet + Fade", "hex": "#292524", "accent_hex": "#6C635E", "design_code": "MULLET", "shape": "MULLET", "pattern": "OMBRE", "tags": ["mullet"]},
-        {"id": "cur-bar5", "title": "Buzz Cut + Barba Degradada", "hex": "#332E2C", "accent_hex": "#78716C", "design_code": "BUZZ_CUT", "shape": "BUZZ_CUT", "pattern": "GLAZED", "tags": ["barba"]},
+        {"id": "cur-bar1", "title": "Mid Fade + Barba Perfilada", "hex": "#231F20", "accent_hex": "#665E5A", "design_code": "MID_FADE", "shape": "MID_FADE", "pattern": "MID_FADE", "tags": ["mid fade", "barba"]},
+        {"id": "cur-bar2", "title": "Low Taper Limpio", "hex": "#2F2A28", "accent_hex": "#78716C", "design_code": "LOW_TAPER", "shape": "LOW_TAPER", "pattern": "LOW_TAPER", "tags": ["taper"]},
+        {"id": "cur-bar3", "title": "High Skin Fade Textura", "hex": "#1C1917", "accent_hex": "#57534E", "design_code": "HIGH_FADE", "shape": "HIGH_FADE", "pattern": "HIGH_FADE", "tags": ["high fade"]},
+        {"id": "cur-bar4", "title": "Crop Francés + Fade", "hex": "#292524", "accent_hex": "#6E6560", "design_code": "CROP_FRANCES", "shape": "CROP_FRANCES", "pattern": "MID_FADE", "tags": ["crop", "mid fade"]},
+        {"id": "cur-bar5", "title": "Modern Mullet + Taper", "hex": "#241F1E", "accent_hex": "#6B625D", "design_code": "MULLET", "shape": "MULLET", "pattern": "MULLET", "tags": ["mullet", "taper"]},
+        {"id": "cur-bar6", "title": "Buzz Cut + Barba Fade", "hex": "#2C2725", "accent_hex": "#736B66", "design_code": "BUZZ_CUT", "shape": "BUZZ_CUT", "pattern": "HIGH_FADE", "tags": ["buzz", "barba"]},
+        {"id": "cur-bar7", "title": "Ejecutivo Clásico a Tijera", "hex": "#3B2B23", "accent_hex": "#7A6254", "design_code": "TIJERA", "shape": "TIJERA", "pattern": "LOW_TAPER", "tags": ["taper"]},
+        {"id": "cur-bar8", "title": "Curly Top + Mid Fade", "hex": "#1E1A18", "accent_hex": "#5C534E", "design_code": "MID_FADE", "shape": "MID_FADE", "pattern": "MID_FADE", "tags": ["mid fade", "barba"]},
+        {"id": "cur-bar9", "title": "Barba Completa + Ritual Boxed", "hex": "#1B1817", "accent_hex": "#4D4542", "design_code": "LOW_TAPER", "shape": "LOW_TAPER", "pattern": "LOW_TAPER", "tags": ["barba", "taper"]},
+        {"id": "cur-bar10", "title": "Degradado Platinado Ice", "hex": "#D8DCE3", "accent_hex": "#94A3B8", "design_code": "HIGH_FADE", "shape": "HIGH_FADE", "pattern": "HIGH_FADE", "tags": ["high fade", "crop"]},
+        {"id": "cur-bar11", "title": "Burst Fade + Crop Textura", "hex": "#262120", "accent_hex": "#665C58", "design_code": "CROP_FRANCES", "shape": "CROP_FRANCES", "pattern": "MULLET", "tags": ["crop", "mullet"]},
+        {"id": "cur-bar12", "title": "Clean Razor Sin Barba", "hex": "#201D1C", "accent_hex": "#625A56", "design_code": "MID_FADE", "shape": "MID_FADE", "pattern": "MID_SIN", "tags": ["mid fade"]},
     ],
     "SKIN_STUDIO": [
         {"id": "cur-s1", "title": "Ritual Piel Glass Glow", "hex": "#F5E4DA", "accent_hex": "#FFFFFF", "design_code": "LIMPIEZA_COSMETICA", "shape": "MIXTA", "pattern": "GLAZED", "tags": ["glass glow"]},

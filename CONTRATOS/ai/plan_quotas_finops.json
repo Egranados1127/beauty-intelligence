@@ -51,8 +51,8 @@
   },
   "public_tryon_anti_abuse_hard_caps": {
     "on_device_u1_limit": "UNLIMITED",
-    "anonymous_hd_turnstile_max": 2,
-    "otp_verified_extra_hd_max": 3,
+    "user_hd_limit_per_window": 3,
+    "user_hd_window_days": 15,
     "biometric_ttl_anonymous_min": 15,
     "biometric_ttl_default_hours": 24,
     "biometric_ttl_confirmed_validation_hours": 72,

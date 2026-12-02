@@ -5,11 +5,27 @@ import type {
   AvailabilityResponse,
   BootstrapPayload,
   ClientProfile,
+  HdQuotaStatus,
 } from './types';
+
+function getOrCreateVisitorId(): string {
+  const key = 'bi_visitor_id_v1';
+  try {
+    let val = localStorage.getItem(key);
+    if (!val) {
+      val = `vis-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(key, val);
+    }
+    return val;
+  } catch {
+    return 'visitor-session';
+  }
+}
 
 async function apiJson<T>(url: string, options: RequestInit = {}, token?: string | null): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Visitor-Id': getOrCreateVisitorId(),
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) {
@@ -24,8 +40,12 @@ async function apiJson<T>(url: string, options: RequestInit = {}, token?: string
   return data as T;
 }
 
-export function fetchBootstrap(slug: string): Promise<BootstrapPayload> {
-  return apiJson<BootstrapPayload>(`/api/v1/public/tenants/${encodeURIComponent(slug)}/bootstrap`);
+export function fetchBootstrap(slug: string, token?: string | null): Promise<BootstrapPayload> {
+  return apiJson<BootstrapPayload>(`/api/v1/public/tenants/${encodeURIComponent(slug)}/bootstrap`, {}, token);
+}
+
+export function fetchTryOnQuota(slug: string, token?: string | null): Promise<HdQuotaStatus> {
+  return apiJson<HdQuotaStatus>(`/api/v1/public/tenants/${encodeURIComponent(slug)}/tryon-quota`, {}, token);
 }
 
 export function fetchAvailability(

@@ -5,9 +5,9 @@ Invariante: Doble entrada (HOLD/COMMIT/ROLLBACK). Cuotas 25/100/220/450. Hard-ca
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
 from src.shared_kernel.domain.exceptions import ProblemDetails
@@ -19,8 +19,11 @@ PLAN_MONTHLY_CREDITS: Dict[str, int] = {
     "MULTISEDE": 450,
 }
 
-MAX_ANONYMOUS_TRYONS = 2
-MAX_OTP_EXTRA_TRYONS = 3
+MAX_USER_HD_PER_15_DAYS = 3
+HD_QUOTA_WINDOW_DAYS = 15
+# Compatibilidad nominal con referencias históricas
+MAX_ANONYMOUS_TRYONS = MAX_USER_HD_PER_15_DAYS
+MAX_OTP_EXTRA_TRYONS = MAX_USER_HD_PER_15_DAYS
 
 
 class AICreditExhaustedError(ProblemDetails):
@@ -142,26 +145,59 @@ class AICreditLedger:
 
 
 class PublicTryOnAntiAbuseGate:
-    """Controla los límites estrictos de pruebas gratuitas en el portal público (2 anon + 3 OTP)."""
+    """Controla el límite estricto FinOps: máximo 3 generaciones IA por usuario cada 15 días."""
 
-    def __init__(self):
-        # identifier -> trial_count
-        self._trials: Dict[str, int] = {}
+    def __init__(self, backing_store: Optional[Dict[str, List[float]]] = None):
+        # identifier -> lista de epoch timestamps UTC dentro de los últimos 15 días
+        self._window_hits: Dict[str, List[float]] = backing_store if backing_store is not None else {}
 
-    def record_anonymous_trial(self, turnstile_token: str) -> int:
-        current = self._trials.get(turnstile_token, 0)
-        if current >= MAX_ANONYMOUS_TRYONS:
+    def _prune(self, identifier: str, now_ts: Optional[float] = None) -> List[float]:
+        now_val = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
+        cutoff = now_val - (HD_QUOTA_WINDOW_DAYS * 86400)
+        kept = [float(ts) for ts in self._window_hits.get(identifier, []) if float(ts) >= cutoff]
+        if kept:
+            self._window_hits[identifier] = kept
+        else:
+            self._window_hits.pop(identifier, None)
+        return kept
+
+    def get_quota_status(self, identifier: str, now_ts: Optional[float] = None) -> Dict[str, Any]:
+        hits = self._prune(identifier, now_ts)
+        used = len(hits)
+        remaining = max(0, MAX_USER_HD_PER_15_DAYS - used)
+        next_reset_at: Optional[str] = None
+        if hits and used >= MAX_USER_HD_PER_15_DAYS:
+            oldest = min(hits)
+            reset_dt = datetime.fromtimestamp(oldest, tz=timezone.utc) + timedelta(days=HD_QUOTA_WINDOW_DAYS)
+            next_reset_at = reset_dt.isoformat()
+        return {
+            "limit": MAX_USER_HD_PER_15_DAYS,
+            "used": used,
+            "remaining": remaining,
+            "window_days": HD_QUOTA_WINDOW_DAYS,
+            "next_reset_at": next_reset_at,
+        }
+
+    def record_user_trial(self, identifier: str, now_ts: Optional[float] = None) -> int:
+        now_val = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
+        hits = self._prune(identifier, now_val)
+        if len(hits) >= MAX_USER_HD_PER_15_DAYS:
             raise AntiAbuseLimitReachedError(
-                "Has alcanzado el límite de 2 pruebas virtuales anónimas. Ingresa tu número de WhatsApp para desbloquear 3 pruebas adicionales.",
+                "Alcanzaste tu límite de 3 diseños con IA cada 15 días. Se renovará automáticamente al cumplir 15 días o puedes agendar tu cita directa en el salón.",
             )
-        self._trials[turnstile_token] = current + 1
-        return self._trials[turnstile_token]
+        hits.append(now_val)
+        self._window_hits[identifier] = hits
+        return len(hits)
 
-    def record_otp_trial(self, phone_e164: str) -> int:
-        current = self._trials.get(phone_e164, 0)
-        if current >= MAX_OTP_EXTRA_TRYONS:
-            raise AntiAbuseLimitReachedError(
-                "Has alcanzado el límite máximo de pruebas virtuales para este número. Agenda tu cita en el salón para vivir la experiencia completa.",
-            )
-        self._trials[phone_e164] = current + 1
-        return self._trials[phone_e164]
+    def rollback_last_trial(self, identifier: str) -> None:
+        hits = self._window_hits.get(identifier)
+        if hits:
+            hits.pop()
+            if not hits:
+                self._window_hits.pop(identifier, None)
+
+    def record_anonymous_trial(self, turnstile_token: str, now_ts: Optional[float] = None) -> int:
+        return self.record_user_trial(turnstile_token, now_ts=now_ts)
+
+    def record_otp_trial(self, phone_e164: str, now_ts: Optional[float] = None) -> int:
+        return self.record_user_trial(phone_e164, now_ts=now_ts)

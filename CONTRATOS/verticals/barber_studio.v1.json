@@ -41,10 +41,10 @@
     }
   },
   "ai_visual_hooks": {
-    "on_device_supported": false,
-    "hd_cloud_supported": false,
-    "max_delta_e00": null,
-    "arcface_min_score": null,
+    "on_device_supported": true,
+    "hd_cloud_supported": true,
+    "max_delta_e00": 3.5,
+    "arcface_min_score": 0.90,
     "requires_tech_validation_for_complex": false
   },
   "ui_descriptors": {
