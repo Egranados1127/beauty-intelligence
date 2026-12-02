@@ -23,6 +23,7 @@ import {
   downscaleImageFile,
 } from '../visionEngine';
 import { DesignFinderSheet } from './DesignFinderSheet';
+import { StudioCameraOverlay } from './StudioCameraOverlay';
 
 interface StudioTabProps {
   rendererRef: React.MutableRefObject<BeforeAfterStudioRenderer | null>;
@@ -51,19 +52,20 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     inspirationPalette,
     inspirationTitle,
     customColorHex,
+    accentColorHex,
+    nailSizeScale,
     hdRenderedCanvas,
+    hdModeLabel,
     selectedNailIdx,
     splitPct,
     aiStatusText,
   } = store;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const dragModeRef = useRef<'none' | 'split' | 'nail'>('none');
   const draggingNailRef = useRef<number>(-1);
-  const camStreamRef = useRef<MediaStream | null>(null);
 
   const [finderOpen, setFinderOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -96,6 +98,8 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
         barber,
         skin,
         customColorHex,
+        accentColorHex,
+        nailSizeScale,
         inspirationTitle,
         textureImg: inspirationTextureCanvas,
       }),
@@ -109,6 +113,8 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       barber,
       skin,
       customColorHex,
+      accentColorHex,
+      nailSizeScale,
       inspirationTitle,
       inspirationTextureCanvas,
     ]
@@ -144,16 +150,12 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
   useEffect(() => () => stopCamera(), []);
 
   function stopCamera() {
-    if (camStreamRef.current) {
-      camStreamRef.current.getTracks().forEach((t) => t.stop());
-      camStreamRef.current = null;
-    }
     setCameraActive(false);
   }
 
   function requestPrivacy(action: 'camera' | 'upload' | 'hd') {
     if ((action === 'camera' || action === 'upload') && userPhotoCanvas) {
-      if (action === 'camera') startCamera();
+      if (action === 'camera') setCameraActive(true);
       else photoInputRef.current?.click();
       return;
     }
@@ -169,27 +171,9 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     }
     const act = privacyAction;
     setPrivacyAction(null);
-    if (act === 'camera') await startCamera();
+    if (act === 'camera') setCameraActive(true);
     else if (act === 'upload') photoInputRef.current?.click();
     else if (act === 'hd') await runCloudHdRender();
-  }
-
-  async function startCamera() {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      photoInputRef.current?.click();
-      return;
-    }
-    try {
-      const facingMode = activeVertical === 'NAIL_STUDIO' ? 'environment' : 'user';
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, width: { ideal: 1280 } } });
-      camStreamRef.current = stream;
-      setCameraActive(true);
-      setTimeout(() => {
-        if (videoRef.current) videoRef.current.srcObject = stream;
-      }, 60);
-    } catch {
-      onToast('Usa "Subir Foto" para tomar una foto desde tu cámara.');
-    }
   }
 
   async function processPhotoBlob(blob: Blob) {
@@ -210,22 +194,9 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     }
   }
 
-  async function captureCameraFrame() {
-    if (!videoRef.current) return;
-    const vid = videoRef.current;
-    const c = document.createElement('canvas');
-    c.width = vid.videoWidth || 960;
-    c.height = vid.videoHeight || 720;
-    c.getContext('2d')?.drawImage(vid, 0, 0, c.width, c.height);
-    stopCamera();
-    c.toBlob((blob) => {
-      if (blob) processPhotoBlob(blob);
-    }, 'image/jpeg', 0.9);
-  }
-
   async function runCloudHdRender() {
     if (!userPhotoDataUrl) {
-      onToast('Primero toma o sube una foto tuya para generar vista fotorealista.');
+      onToast('Primero toma o sube una foto tuya para generar vista HD.');
       return;
     }
     const renderer = rendererRef.current;
@@ -250,17 +221,17 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
           consent_zdr: true,
         },
       });
-      if (res.rendered_image_data_url) {
+      if (res.status === 'CLOUD_HD_SUCCEEDED' && res.rendered_image_data_url) {
         const blobRes = await fetch(res.rendered_image_data_url);
         const blob = await blobRes.blob();
         const hd = await downscaleImageFile(blob, 960);
-        store.setHdRenderedCanvas(hd.canvas);
+        store.setHdRenderedCanvas(hd.canvas, 'Vista IA Cloud Generativa');
         store.setSplitPct(15);
-        onToast(
-          res.status === 'CLOUD_HD_SUCCEEDED'
-            ? 'Vista Fotorealista IA generada'
-            : 'Vista Fotométrica HD aplicada sobre tu foto'
-        );
+        onToast('Vista Fotorealista IA Cloud generada');
+      } else {
+        // Nunca sobrescribir el render U1 si no hay clave Cloud activa
+        store.setHdRenderedCanvas(null, null);
+        onToast('Vista en vivo U1 conservada. Agrega GEMINI_API_KEY en el servidor para Cloud IA.');
       }
     } catch (err: any) {
       onToast(err.message || 'No pudimos generar la vista HD.');
@@ -353,18 +324,14 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       {isCanvasVertical ? (
         <div className="editorial-card overflow-hidden">
           <div className="relative w-full aspect-[4/3] max-h-[395px] bg-[#EFE9E3] overflow-hidden">
-            {cameraActive ? (
-              <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
-            ) : (
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleCanvasPointerMove}
-                onPointerUp={handleCanvasPointerUp}
-                onPointerCancel={handleCanvasPointerUp}
-                className="w-full h-full object-cover touch-none block"
-              />
-            )}
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+              onPointerCancel={handleCanvasPointerUp}
+              className="w-full h-full object-cover touch-none block"
+            />
 
             {/* Pill superior sutil */}
             <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
@@ -388,52 +355,31 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
             {/* Dock flotante glassmórfico */}
             <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
-              {cameraActive ? (
-                <div className="flex gap-2 w-full justify-center">
-                  <button
-                    type="button"
-                    onClick={captureCameraFrame}
-                    className="min-h-[44px] px-5 rounded-full bg-[var(--brand-primary)] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5"
-                  >
-                    <Camera className="w-4 h-4" /> Capturar Foto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={stopCamera}
-                    className="min-h-[44px] px-4 rounded-full glass-pill text-[#1F1A18] text-xs font-semibold shadow"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => requestPrivacy('camera')}
-                      className="min-h-[40px] px-3.5 rounded-full bg-[#1F1A18]/85 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Camera className="w-3.5 h-3.5" /> Cámara
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => requestPrivacy('upload')}
-                      className="min-h-[40px] px-3 rounded-full glass-pill text-[#1F1A18] text-xs font-semibold shadow-sm flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Upload className="w-3.5 h-3.5" /> Foto
-                    </button>
-                  </div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => requestPrivacy('camera')}
+                  className="min-h-[40px] px-3.5 rounded-full bg-[#1F1A18]/85 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95"
+                >
+                  <Camera className="w-3.5 h-3.5" /> Cámara
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestPrivacy('upload')}
+                  className="min-h-[40px] px-3 rounded-full glass-pill text-[#1F1A18] text-xs font-semibold shadow-sm flex items-center gap-1.5 active:scale-95"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Foto
+                </button>
+              </div>
 
-                  {/* BOTÓN PROTAGONISTA: BUSCA TU DISEÑO */}
-                  <button
-                    type="button"
-                    onClick={() => setFinderOpen(true)}
-                    className="min-h-[40px] px-4 rounded-full bg-[var(--brand-primary)] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5 active:scale-95"
-                  >
-                    <Search className="w-3.5 h-3.5" /> Busca tu diseño
-                  </button>
-                </>
-              )}
+              {/* BOTÓN PROTAGONISTA: BUSCA TU DISEÑO */}
+              <button
+                type="button"
+                onClick={() => setFinderOpen(true)}
+                className="min-h-[40px] px-4 rounded-full bg-[var(--brand-primary)] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5 active:scale-95"
+              >
+                <Search className="w-3.5 h-3.5" /> Busca tu diseño
+              </button>
             </div>
 
             <input
@@ -450,8 +396,8 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
             />
           </div>
 
-          {/* Tarjeta activa si aplicó un diseño buscado o subido + botón HD */}
-          {(inspirationDataUrl || (canTryHd && userPhotoCanvas)) && (
+          {/* Tarjeta activa del diseño + Vista Cloud HD solo cuando está habilitada (sin borrar diseño U1) */}
+          {(inspirationDataUrl || (canTryHd && userPhotoCanvas && (bootstrap?.hd_cloud_enabled || hdRenderedCanvas))) && (
             <div className="px-4 py-3 bg-[#FAF7F4] flex items-center justify-between gap-3 border-t border-black/[0.04]">
               <div className="flex items-center gap-2.5 min-w-0">
                 {inspirationDataUrl && (
@@ -463,7 +409,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[#1F1A18] truncate">
-                    {inspirationTitle || brief.name}
+                    {hdModeLabel || inspirationTitle || brief.name}
                   </div>
                   {inspirationPalette.length > 0 && (
                     <div className="flex items-center gap-1.5 mt-1">
@@ -471,10 +417,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
                         <button
                           key={hex}
                           type="button"
-                          onClick={() => {
-                            store.setInspirationDesign({ dataUrl: inspirationDataUrl, textureCanvas: null, palette: inspirationPalette, title: inspirationTitle });
-                            store.setCustomColorHex(hex);
-                          }}
+                          onClick={() => store.setCustomColorHex(hex)}
                           className="w-4 h-4 rounded-full ring-1 ring-black/15"
                           style={{ backgroundColor: hex }}
                           title={`Usar tono ${hex}`}
@@ -485,16 +428,87 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
                 </div>
               </div>
 
-              {canTryHd && userPhotoCanvas && (
+              {hdRenderedCanvas ? (
                 <button
                   type="button"
-                  disabled={renderingHd}
-                  onClick={() => requestPrivacy('hd')}
-                  className="min-h-[38px] px-3.5 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-[11px] font-semibold shadow-sm flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                  onClick={() => store.setHdRenderedCanvas(null, null)}
+                  className="min-h-[36px] px-3 rounded-full bg-white text-[#1F1A18] text-[11px] font-semibold ring-1 ring-black/10 shrink-0"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  {renderingHd ? 'Generando...' : 'Vista Realista IA'}
+                  Volver a edición rápida
                 </button>
+              ) : (
+                canTryHd &&
+                userPhotoCanvas &&
+                bootstrap?.hd_cloud_enabled && (
+                  <button
+                    type="button"
+                    disabled={renderingHd}
+                    onClick={() => requestPrivacy('hd')}
+                    className="min-h-[38px] px-3.5 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-[11px] font-semibold shadow-sm flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    {renderingHd ? 'Generando...' : 'Vista Realista IA'}
+                  </button>
+                )
+              )}
+            </div>
+          )}
+
+          {/* Controles rápidos visibles de Largo / Tamaño / Forma para Uñas (nunca se pierde el tamaño) */}
+          {activeVertical === 'NAIL_STUDIO' && vCatalog && (
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
+                {vCatalog.lengths?.map((l: any) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => store.patchNail({ length: l.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      nail.length === l.code
+                        ? 'bg-[#1F1A18] text-white'
+                        : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Forma:</span>
+                {vCatalog.shapes?.map((s: any) => (
+                  <button
+                    key={s.code}
+                    type="button"
+                    onClick={() => store.patchNail({ shape: s.code })}
+                    className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      nail.shape === s.code
+                        ? 'bg-[var(--brand-primary)] text-white'
+                        : 'bg-[#F6F1EB] text-[#473E3A]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              {userPhotoCanvas && (
+                <div className="flex items-center gap-2.5 pt-0.5">
+                  <span className="text-[11px] font-semibold text-[#78716C] shrink-0">
+                    Ajuste en tu uña ({Math.round(nailSizeScale * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    min="0.75"
+                    max="1.35"
+                    step="0.05"
+                    value={nailSizeScale}
+                    onChange={(e) => store.setNailSizeScale(parseFloat(e.target.value))}
+                    className="flex-1 accent-[var(--brand-primary)]"
+                    aria-label="Ajustar tamaño de uña sobre la foto"
+                  />
+                </div>
               )}
             </div>
           )}
@@ -674,9 +688,32 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
         onOpenChange={setFinderOpen}
         vertical={activeVertical}
         onToast={onToast}
-        onApplyDesign={({ dataUrl, textureCanvas, palette, title, primaryHex }) => {
+        onApplyDesign={({ dataUrl, textureCanvas, palette, title, primaryHex, accentHex, designCode }) => {
           store.setCustomColorHex(primaryHex || null);
-          store.setInspirationDesign({ dataUrl, textureCanvas, palette, title });
+          store.setInspirationDesign({ dataUrl, textureCanvas, palette, title, accentHex });
+          if (activeVertical === 'NAIL_STUDIO' && designCode) {
+            store.patchNail({ design: designCode });
+          } else if (activeVertical === 'BROW_STUDIO' && designCode) {
+            store.patchBrow({ technique: designCode });
+          } else if (activeVertical === 'LASH_STUDIO' && designCode) {
+            store.patchLash({ effect: designCode });
+          } else if (activeVertical === 'HAIR_STUDIO' && designCode) {
+            store.patchHair({ technique: designCode });
+          } else if (activeVertical === 'BARBER_STUDIO' && designCode) {
+            store.patchBarber({ cutStyle: designCode });
+          }
+        }}
+      />
+
+      <StudioCameraOverlay
+        open={cameraActive}
+        vertical={activeVertical}
+        onToast={onToast}
+        onClose={stopCamera}
+        onUploadInstead={() => photoInputRef.current?.click()}
+        onCaptureBlob={(blob) => {
+          stopCamera();
+          processPhotoBlob(blob);
         }}
       />
 

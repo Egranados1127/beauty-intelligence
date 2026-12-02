@@ -187,6 +187,15 @@ export function searchDesigns(vertical: string, q = ''): Promise<any> {
   return apiJson(`/api/v1/public/designs/search?${qs.toString()}`);
 }
 
+export function importDesignFromUrl(
+  url: string
+): Promise<{ title: string; data_url: string; palette: string[]; primary_hex: string }> {
+  return apiJson('/api/v1/public/designs/import-url', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
+}
+
 export function renderHdTryOn(
   slug: string,
   token: string | null,

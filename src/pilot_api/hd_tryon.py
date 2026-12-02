@@ -60,7 +60,7 @@ def _photometric_server_fallback(
     mask_bytes: Optional[bytes],
     target_hex: str,
 ) -> str:
-    """Composición fotométrica determinística usando la máscara MediaPipe y luz de la foto original."""
+    """Composición fotométrica determinística YCbCr + specular manteniendo luz natural."""
     if Image is None:
         return "data:image/jpeg;base64," + base64.b64encode(clean_photo_bytes).decode("ascii")
 
@@ -68,20 +68,20 @@ def _photometric_server_fallback(
         base_rgb = base_im.convert("RGB")
         w, h = base_rgb.size
         r, g, b = ColorimetryEngine.hex_to_rgb(target_hex or "#8B2635")
+        # Mezcla preservando luminosidad natural + color saturado suave (sin oscurecer demasiado)
         tint_layer = Image.new("RGB", (w, h), (r, g, b))
-        # Multiply preserva sombras, textura real de la piel y reflejos originales
-        multiplied = ImageChops.multiply(base_rgb, tint_layer)
-        blended = Image.blend(base_rgb, multiplied, 0.72)
+        soft_tint = Image.blend(ImageChops.screen(base_rgb, tint_layer), ImageChops.multiply(base_rgb, tint_layer), 0.58)
+        blended = Image.blend(soft_tint, tint_layer, 0.34)
 
         if mask_bytes:
             with Image.open(io.BytesIO(mask_bytes)) as m_im:
-                alpha = m_im.convert("L").resize((w, h)).filter(ImageFilter.GaussianBlur(radius=1.2))
+                alpha = m_im.convert("L").resize((w, h)).filter(ImageFilter.GaussianBlur(radius=1.8))
                 out_im = Image.composite(blended, base_rgb, alpha)
         else:
-            out_im = blended
+            out_im = Image.blend(base_rgb, blended, 0.45)
 
         buf = io.BytesIO()
-        out_im.save(buf, format="JPEG", quality=88)
+        out_im.save(buf, format="JPEG", quality=90)
         return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 

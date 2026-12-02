@@ -449,15 +449,18 @@ def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient):
 
     slug = "deicy-yuliana"
 
-    # 1. Buscador especializado de diseños por vertical (curado + links externos sin SSRF)
-    search_res = isolated_client.get("/api/v1/public/designs/search?vertical=NAIL_STUDIO&q=almendra")
+    # 1. Buscador especializado 100% in-app por vertical (curado + tags + proxy/import anti-SSRF sin redirecciones externas)
+    search_res = isolated_client.get("/api/v1/public/designs/search?vertical=NAIL_STUDIO&q=frances")
     assert search_res.status_code == 200
     sdata = search_res.json()
     assert len(sdata["curated"]) >= 1
-    assert len(sdata["external_portals"]) == 2
-    # Proxy SSRF bloqueo estricto ante URL arbitraria interna
+    assert len(sdata["quick_tags"]) >= 4
+    assert sdata["external_portals"] == []
+    # Proxy SSRF bloqueo estricto ante URL arbitraria interna y en import-url
     ssrf_block = isolated_client.get("/api/v1/public/designs/image-proxy?url=http://127.0.0.1:8000/admin")
     assert ssrf_block.status_code == 404
+    ssrf_import = isolated_client.post("/api/v1/public/designs/import-url", json={"url": "https://127.0.0.1/secret.png"})
+    assert ssrf_import.status_code == 404
 
     # Crear imagen JPEG de prueba en memoria
     buf = io.BytesIO()

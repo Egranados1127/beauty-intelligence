@@ -40,7 +40,10 @@ interface AppState {
   inspirationPalette: string[];
   inspirationTitle: string | null;
   customColorHex: string | null;
+  accentColorHex: string | null;
+  nailSizeScale: number;
   hdRenderedCanvas: HTMLCanvasElement | null;
+  hdModeLabel: string | null;
   anchorsByVertical: Partial<Record<VerticalCode, DetectedAnchors>>;
   selectedNailIdx: number;
   splitPct: number;
@@ -70,9 +73,12 @@ interface AppState {
     textureCanvas?: HTMLCanvasElement | null;
     palette?: string[];
     title?: string | null;
+    accentHex?: string | null;
   }) => void;
   setCustomColorHex: (hex: string | null) => void;
-  setHdRenderedCanvas: (canvas: HTMLCanvasElement | null) => void;
+  setAccentColorHex: (hex: string | null) => void;
+  setNailSizeScale: (scale: number) => void;
+  setHdRenderedCanvas: (canvas: HTMLCanvasElement | null, label?: string | null) => void;
   setAnchorsForVertical: (v: VerticalCode, anchors: DetectedAnchors) => void;
   setSelectedNailIdx: (idx: number) => void;
   setSplitPct: (pct: number) => void;
@@ -111,10 +117,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   appointments: [],
 
   nail: {
-    shape: 'ALMENDRA',
-    length: 'MEDIO',
+    shape: 'NATURAL',
+    length: 'CORTO',
     system: 'SEMIPERMANENTE',
-    design: 'BABY_BOOMER',
+    design: 'LISO_GLOSS',
     familyId: 'rojos',
     colorId: 'r-vino',
   },
@@ -155,7 +161,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   inspirationPalette: [],
   inspirationTitle: null,
   customColorHex: null,
+  accentColorHex: null,
+  nailSizeScale: 1.0,
   hdRenderedCanvas: null,
+  hdModeLabel: null,
   anchorsByVertical: {},
   selectedNailIdx: -1,
   splitPct: 18,
@@ -200,24 +209,29 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setAppointments: (appointments) => set({ appointments }),
 
-  patchNail: (p) => set((s) => ({ nail: { ...s.nail, ...p } })),
-  patchBrow: (p) => set((s) => ({ brow: { ...s.brow, ...p } })),
-  patchLash: (p) => set((s) => ({ lash: { ...s.lash, ...p } })),
-  patchHair: (p) => set((s) => ({ hair: { ...s.hair, ...p } })),
+  patchNail: (p) => set((s) => ({ nail: { ...s.nail, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
+  patchBrow: (p) => set((s) => ({ brow: { ...s.brow, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
+  patchLash: (p) => set((s) => ({ lash: { ...s.lash, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
+  patchHair: (p) => set((s) => ({ hair: { ...s.hair, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchBarber: (p) => set((s) => ({ barber: { ...s.barber, ...p } })),
   patchSkin: (p) => set((s) => ({ skin: { ...s.skin, ...p } })),
 
-  setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) => set({ userPhotoCanvas, userPhotoDataUrl, hdRenderedCanvas: null }),
-  setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null }) =>
+  setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) =>
+    set({ userPhotoCanvas, userPhotoDataUrl, hdRenderedCanvas: null, hdModeLabel: null }),
+  setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null, accentHex = null }) =>
     set({
       inspirationDataUrl: dataUrl,
       inspirationTextureCanvas: textureCanvas,
       inspirationPalette: palette,
       inspirationTitle: title,
+      accentColorHex: accentHex ?? palette[1] ?? null,
       hdRenderedCanvas: null,
+      hdModeLabel: null,
     }),
-  setCustomColorHex: (customColorHex) => set({ customColorHex, hdRenderedCanvas: null }),
-  setHdRenderedCanvas: (hdRenderedCanvas) => set({ hdRenderedCanvas }),
+  setCustomColorHex: (customColorHex) => set({ customColorHex, hdRenderedCanvas: null, hdModeLabel: null }),
+  setAccentColorHex: (accentColorHex) => set({ accentColorHex, hdRenderedCanvas: null, hdModeLabel: null }),
+  setNailSizeScale: (nailSizeScale) => set({ nailSizeScale, hdRenderedCanvas: null, hdModeLabel: null }),
+  setHdRenderedCanvas: (hdRenderedCanvas, hdModeLabel = null) => set({ hdRenderedCanvas, hdModeLabel }),
   setAnchorsForVertical: (v, anchors) =>
     set((s) => ({ anchorsByVertical: { ...s.anchorsByVertical, [v]: anchors } })),
   setSelectedNailIdx: (selectedNailIdx) => set({ selectedNailIdx }),

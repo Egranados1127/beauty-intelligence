@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import re
 import secrets
 import socket
@@ -679,6 +680,7 @@ class MultiTenantStudioStore:
                 k: v for k, v in LOOK_ALTERNATIVES_CATALOG.items() if k in active
             },
             "upcoming_days": self._build_upcoming_days(14),
+            "hd_cloud_enabled": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
             "share_info": {
                 "path": f"/s/{tenant['slug']}",
                 "lan_ip": detect_lan_ip(),

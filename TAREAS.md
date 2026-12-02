@@ -111,3 +111,14 @@
 | **TASK-56** | `REQ-16` | `experience_web` | Mejorar `visionEngine.ts` (`U1` blending realista en piel, cero borde punteado en export, textura web mapeada a uñas, `ImageSegmenter` capilar real) y botón `Busca tu diseño` en Studio simplificado. | `VERIFY-V22-05` | `done` |
 | **TASK-57** | `REQ-17` | `experience_web` + `entrypoint` | Migrar `/` (`PortalLauncher`) y `/admin` (`AdminApp` lazy) a React/Tailwind 2026, unificar `entrypoint.py` en `apps/web/dist/` y retirar HTML/JS legacy. | `VERIFY-V22-05..06` | `done` |
 | **TASK-58** | `REQ-17` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), Playwright `360x800` (`/`, `/s/deicy-yuliana`, `/admin`), `docker build` + push a GitHub/Render. | `VERIFY-V22-01..06` | `done` |
+
+---
+
+## Fase 13: Precisión Anatómica, Cámara Fullscreen Auto-Captura y Buscador 100% In-App v2.3
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-59** | `REQ-18` | `experience_web` | Implementar `StudioCameraOverlay.tsx` en pantalla completa (`100dvh`), silueta guía por vertical (mano 5 dedos / óvalo facial) y detección MediaPipe en vivo con auto-captura al estabilizar encuadre. | `VERIFY-V23-01` | `done` |
+| **TASK-60** | `REQ-19` | `pilot_api` | Rediseñar `design_search.py` + `POST /api/v1/public/designs/import-url` anti-SSRF (Openverse + Wikimedia + 10+ tarjetas SVG fotorrealistas/vertical, sin redirecciones externas que saquen al usuario). | `VERIFY-V23-02` | `done` |
+| **TASK-61** | `REQ-19` | `experience_web` | Calibrar `visionEngine.ts`: cutícula real (`0.45 * distalLen`), ancho/largo proporcional por falange, polígono completo de ceja 10 puntos, pestañas finas proporcionales al ojo y shader de salón sin distorsionar fotos. | `VERIFY-V23-03` | `done` |
+| **TASK-62** | `REQ-19` | `experience_web` + `pilot_api` | Exponer Largo/Tamaño y Forma directo bajo el lienzo, proteger `U1` ante fallback sin clave en `/tryon-hd` (`hd_cloud_enabled`), y mejorar `_photometric_server_fallback` YCbCr. | `VERIFY-V23-04` | `done` |
+| **TASK-63** | `REQ-18`, `REQ-19` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V23-01..05` | `done` |

@@ -6,12 +6,12 @@
 |---|---|
 | Proyecto | BEAUTY INTELLIGENCE — SaaS multimódulo, multiempresa, multisucursal, multivertical |
 | Mercado inicial | Colombia (COP, America/Bogota) |
-| Nivel | N3 — Producción Crítica (**Fases 4 a 12 Construcción: `TASK-01..58` COMPLETADAS AL 100%**) |
-| Fase brief | Fases 4 a 12 ejecutadas activamente (`TASK-01..58` DONE: 100.0% del backlog completado) |
-| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Experiencia Fotorealista v2.2 & Unificación SPA (`/`, `/s/{slug}`, `/admin`) + Cloud Render Live (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` 0 overflow + Docker OK)** |
+| Nivel | N3 — Producción Crítica (**Fases 4 a 13 Construcción: `TASK-01..63` COMPLETADAS AL 100%**) |
+| Fase brief | Fases 4 a 13 ejecutadas activamente (`TASK-01..63` DONE) |
+| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Cámara Fullscreen Auto-Captura, Precisión Anatómica `U1` y Buscador In-App v2.3 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
 | Lanzador real | [`03_Despliegue/iniciar_beauty_intelligence.bat`](03_Despliegue/iniciar_beauty_intelligence.bat) (local `:8000`) + **Cloud HTTPS Permanente:** `https://github.com/Egranados1127/beauty-intelligence` → Render Docker (`render.yaml`) |
-| SPEC.md | [`SPEC.md`](SPEC.md) (v2.2.0 — N3, `REQ-01..17`, `CU-01..18`) |
-| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..58` `done`: 58/58 tareas completas) |
+| SPEC.md | [`SPEC.md`](SPEC.md) (v2.3.0 — N3, `REQ-01..19`, `CU-01..20`) |
+| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..63` `done`: 63/63 tareas completas) |
 | CONTRATOS/ | [`CONTRATOS/`](CONTRATOS/) (OpenAPI 3.1, AsyncAPI CloudEvents, SQL 11 schemas FORCE RLS, 6 Vertical Manifests 2020-12, AI FinOps Quotas, BI `K1..K11`, Compliance CO) |
 | verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 93 pytest] activos; `exit_code=0`) |
 
@@ -54,3 +54,7 @@
   2. **Buscador Especializado `"Busca tu diseño"` (`src/pilot_api/design_search.py` + `DesignFinderSheet.tsx`):** Catálogo visual curado + búsqueda Openverse por vertical + proxy anti-SSRF + accesos a Pinterest/Google + pegar/subir captura para probar en un toque directo sobre la foto del usuario.
   3. **Render Fotorealista Cloud ZDR (`POST /api/v1/public/tenants/{slug}/tryon-hd`):** Validación `EXIF=0`, `ZDR=true`, cupo público `2+3`, `AICreditLedger`, soporte Gemini Image (`GEMINI_API_KEY`) con `ROLLBACK` automático y fallback fotométrico servidor.
   4. **Unificación Editorial 2026:** `/` (`PortalLauncher`) y `/admin` (`AdminApp` lazy) migrados a React/Tailwind, retirados HTML/JS legacy de `public/`. Verificado con `tsc --noEmit`, `vite build`, Playwright móvil `360×800` (`/`, `/s/deicy-yuliana`, `/admin` con `0` overflow), `verificar.py` (`5/5 static`, `23/23 contracts`, `37/37 unit` — **93 tests pytest**) y `docker build`.
+- 2026-12-02 — **Cámara Fullscreen Auto-Captura, Precisión Anatómica `U1` y Buscador 100% In-App v2.3 CERTIFICADO**:
+  1. **Cámara Fullscreen + Guía Silueta + Auto-Captura MediaPipe (`StudioCameraOverlay.tsx`):** Visor `100dvh` con silueta de 5 dedos / óvalo facial que detecta el encuadre en vivo (`analyzeLiveFramingOnVideo`), cambia a verde y toma la foto automáticamente al estabilizar 2 frames (con disparo manual/galería alterno).
+  2. **Precisión Anatómica Real (`visionEngine.ts`):** Cutícula en `0.45 * distalLen`, proporción ancho/alto real (`bedLen`/`bedWidth`), default `NATURAL + CORTO + LISO_GLOSS`, polígono completo de ceja 10 puntos con `multiply` sin trazos en la frente, pestañas finas proporcionales al ancho del ojo (`0.14..0.28 * eyeSpan`) y shaders de salón sin aplastar fotos completas.
+  3. **Controles Directos de Tamaño & `Busca tu diseño` 100% In-App (`DesignFinderSheet.tsx` + `design_search.py`):** Eliminadas redirecciones externas a Pinterest/Google; búsqueda dual Openverse + Wikimedia + 10+ estilos editoriales SVG realistas + tags rápidos + `POST /api/v1/public/designs/import-url` anti-SSRF; Largo/Forma/Ajuste de tamaño visibles directo bajo el lienzo sin perder calibración ni sobrescribir `U1` cuando no existe `GEMINI_API_KEY`.

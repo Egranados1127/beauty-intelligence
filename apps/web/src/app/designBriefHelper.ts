@@ -11,6 +11,8 @@ interface BriefInput {
   barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
   customColorHex?: string | null;
+  accentColorHex?: string | null;
+  nailSizeScale?: number;
   inspirationTitle?: string | null;
   textureImg?: HTMLCanvasElement | null;
 }
@@ -34,6 +36,7 @@ export function computeDesignAndVisualParams(input: BriefInput): {
 
   // Defaults visuales
   let nailColorHex = '#8B2635';
+  let nailAccentHex = '#FFFFFF';
   let browColorHex = '#5B4031';
   let browColorName = 'Castaño Medio';
   let lashToneHex = '#181414';
@@ -52,6 +55,7 @@ export function computeDesignAndVisualParams(input: BriefInput): {
     extraCop = (sh?.extra_cop || 0) + (ln?.extra_cop || 0) + (des?.extra_cop || 0);
     complex = Boolean(ln?.complex || des?.complex);
     nailColorHex = input.customColorHex || col.hex;
+    nailAccentHex = input.accentColorHex || col.accent_hex || '#FFFFFF';
     hex = nailColorHex;
     selectedColorName = input.inspirationTitle || (input.customColorHex ? 'Tono de referencia' : col.name);
     name = input.inspirationTitle ? `${input.inspirationTitle}` : `${des?.label || 'Clásico'} · ${selectedColorName}`;
@@ -147,7 +151,9 @@ export function computeDesignAndVisualParams(input: BriefInput): {
         system: input.nail.system,
         design: input.nail.design,
         colorHex: nailColorHex,
+        accentHex: nailAccentHex,
         colorName: selectedColorName,
+        sizeScale: input.nailSizeScale ?? 1.0,
         textureImg: input.textureImg || null,
       },
       brow: {

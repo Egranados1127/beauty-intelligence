@@ -174,6 +174,7 @@ export interface BootstrapPayload {
   services: ServiceItem[];
   studio_catalog: Record<string, any>;
   upcoming_days: UpcomingDay[];
+  hd_cloud_enabled?: boolean;
   public_base_url?: string;
 }
 
@@ -183,6 +184,8 @@ export interface NailAnchor {
   y: number;
   scale: number;
   angle: number;
+  bedLen?: number;
+  bedWidth?: number;
 }
 
 export interface DetectedAnchors {

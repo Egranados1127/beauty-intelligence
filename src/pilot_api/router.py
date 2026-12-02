@@ -8,7 +8,11 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from src.pilot_api.design_search import fetch_verified_image_bytes, search_designs_for_vertical
+from src.pilot_api.design_search import (
+    fetch_verified_image_bytes,
+    import_design_image_from_url,
+    search_designs_for_vertical,
+)
 from src.pilot_api.store import get_saas_store
 
 router = APIRouter(prefix="/api/v1", tags=["Beauty Intelligence SaaS API"])
@@ -326,6 +330,10 @@ async def public_designs_search(vertical: str = "NAIL_STUDIO", q: str = ""):
     return search_designs_for_vertical(vertical, q)
 
 
+class ImportDesignUrlPayload(BaseModel):
+    url: str = Field(..., min_length=8, max_length=1500)
+
+
 @router.get("/public/designs/image-proxy")
 async def public_designs_image_proxy(url: str):
     data, ctype = fetch_verified_image_bytes(url)
@@ -334,6 +342,11 @@ async def public_designs_image_proxy(url: str):
         media_type=ctype,
         headers={"Cache-Control": "public, max-age=3600"},
     )
+
+
+@router.post("/public/designs/import-url")
+async def public_designs_import_url(payload: ImportDesignUrlPayload):
+    return import_design_image_from_url(payload.url)
 
 
 @router.post("/public/tenants/{slug}/tryon-hd")
