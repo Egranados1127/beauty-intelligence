@@ -1,0 +1,581 @@
+openapi: 3.1.0
+info:
+  title: BEAUTY INTELLIGENCE Core & Experience API
+  version: 1.0.0
+  description: >
+    Contrato unico OpenAPI 3.1 (ADR-14) para el Monolito Modular Hexagonal y Next.js 16.
+    Todos los errores retornan application/problem+json (RFC 9457).
+    Cero campos PAN/CVV permitidos (PCI DSS v4.0.1 SAQ A — VETO-08).
+servers:
+  - url: https://api.beautyintelligence.co/v1
+security:
+  - oauth2Pkce: []
+paths:
+  /health:
+    get:
+      summary: Liveness probe sin tocar BD (SRE-MVP-01)
+      security: []
+      responses:
+        "200":
+          description: Proceso vivo
+  /ready:
+    get:
+      summary: Readiness probe verificando PostgreSQL PgBouncer y Redis (SRE-MVP-01)
+      security: []
+      responses:
+        "200":
+          description: Dependencias listas
+        "503":
+          description: Dependencia degradada (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /auth/otp/request:
+    post:
+      summary: Solicita OTP WhatsApp passwordless (con tope anti-abuso SMS fallback)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpRequest"
+      responses:
+        "202":
+          description: Codigo OTP enviado
+        "429":
+          description: Limite de intentos excedido (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /auth/otp/verify:
+    post:
+      summary: Verifica OTP WhatsApp y emite token PKCE acotado al tenant_slug
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpVerifyRequest"
+      responses:
+        "200":
+          description: Sesion verificada para portal cliente
+        "401":
+          description: OTP invalido o expirado (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /public/tenants/{slug}/bootstrap:
+    get:
+      summary: Bootstrap del Portal Cliente Brand-First (Zero-App)
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Configuracion segura de marca y verticales activas
+        "404":
+          description: Tenant no encontrado (no enumeracion cross-tenant)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /verticals/manifests:
+    get:
+      summary: Lista manifiestos verticales habilitados por empresa/sede
+      responses:
+        "200":
+          description: Catalogo de manifiestos validados Draft 2020-12
+  /services:
+    post:
+      summary: Crea definicion de servicio con validacion bioseguridad y DLP Skin Studio (VETO-06)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceCreateRequest"
+      responses:
+        "201":
+          description: Servicio creado
+        "422":
+          description: Bloqueo Poka-Yoke o DLP clinico (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /booking/availability:
+    post:
+      summary: Calcula slots reales combinados paralelo/secuencial (OPS-MVP-01/02/10)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AvailabilityRequest"
+      responses:
+        "200":
+          description: Slots viables ordenados por LeanScore
+        "404":
+          description: Sucursal o servicio fuera de tenant (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /booking/appointments:
+    post:
+      summary: Crea cita con HOLD_PENDING_PAYMENT o PENDING_TECH_VALIDATION y GIST lock
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppointmentCreateRequest"
+      responses:
+        "201":
+          description: Reserva creada en estado HOLD o PENDING_TECH_VALIDATION
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentResponse"
+        "404":
+          description: Recurso o cliente ajeno al tenant (CU-01)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Conflicto de recurso/profesional GIST (TH-09 / OPS-MVP-03)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Violacion DAG o datos incompletos (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /booking/appointments/{appointment_id}/tech-validation:
+    post:
+      summary: Aprobacion o rechazo de diseno complejo por el profesional (CU-07 / QA-RT-06)
+      parameters:
+        - $ref: "#/components/parameters/AppointmentIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechValidationActionRequest"
+      responses:
+        "200":
+          description: Cita promovida a HOLD_PENDING_PAYMENT / CONFIRMED o rechazada
+        "404":
+          description: Cita no encontrada en el tenant
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /booking/appointments/{appointment_id}/check-in:
+    post:
+      summary: Registra check-in fisico auditable en salon (frontera Ley 1480 Art. 47)
+      parameters:
+        - $ref: "#/components/parameters/AppointmentIdPath"
+      responses:
+        "200":
+          description: Cita marcada en CHECKED_IN
+  /booking/appointments/{appointment_id}/cancel:
+    post:
+      summary: Cancela cita evaluando retracto 5 dias habiles Ley 1480 Art. 47 (CU-07)
+      parameters:
+        - $ref: "#/components/parameters/AppointmentIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppointmentCancelRequest"
+      responses:
+        "200":
+          description: Resultado de cancelacion, devolucion o saldo a favor Wallet
+  /booking/appointments/{appointment_id}/complete:
+    post:
+      summary: Cierra ejecucion de cita y dispara liquidacion inmutable de comisiones (CU-12)
+      parameters:
+        - $ref: "#/components/parameters/AppointmentIdPath"
+      responses:
+        "200":
+          description: Cita COMPLETED y commission_ledger generado
+  /booking/waitlist:
+    get:
+      summary: Lista entradas activas en Smart Waitlist del tenant (CU-08)
+      responses:
+        "200":
+          description: Lista de espera por prioridad
+    post:
+      summary: Registra solicitud en Smart Waitlist cumpliendo opt-in Ley 2300
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WaitlistCreateRequest"
+      responses:
+        "201":
+          description: Registrado en waitlist
+  /payments/checkout-intent:
+    post:
+      summary: Emite QR Bre-B server-side o Pure Redirect URL hacia Wompi (SAQ A)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutIntentRequest"
+      responses:
+        "201":
+          description: Intento de pago generado sin captura de tarjeta en plataforma
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutIntentResponse"
+        "404":
+          description: Cita ajena al tenant (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /finance/commissions:
+    get:
+      summary: Consulta liquidaciones de comisiones Colombia por periodo/profesional (CU-12)
+      responses:
+        "200":
+          description: Libro mayor de comisiones e insumos descontados
+  /finance/daily-close:
+    post:
+      summary: Ejecuta cierre diario inmutable de caja + comprobante no fiscal CSV (QA-RT-08)
+      responses:
+        "201":
+          description: Cierre registrado con corte Devengado vs Caja
+  /crm/arco-requests:
+    get:
+      summary: Lista solicitudes ARCO con alertas 10/15 dias habiles (CU-13)
+      responses:
+        "200":
+          description: Bandeja ARCO del tenant
+    post:
+      summary: Radica solicitud ARCO de consulta, reclamo o supresion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArcoCreateRequest"
+      responses:
+        "201":
+          description: Solicitud radicada con SLA calculado por ColombiaCalendarService
+  /crm/clients/{client_id}/anonymize:
+    post:
+      summary: Ejecuta beauty_anonymizer SECURITY DEFINER auditada (CU-13)
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cliente anonimizado preservando integridad contable y WORM
+  /consents/biometric:
+    post:
+      summary: Registra consentimiento facultativo anonimo o autenticado (VETO-03 / QA-RT-07)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BiometricConsentRequest"
+      responses:
+        "201":
+          description: Registro append-only creado
+        "422":
+          description: Falta client_id y subject_session_hash (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /ai/visual/try-on:
+    post:
+      summary: Solicita render HD (solo verticales con hd_cloud_supported=true) con Privacy Gateway
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisualTryOnRequest"
+      responses:
+        "202":
+          description: Render encolado en q.ai.hd
+        "422":
+          description: Vertical sin soporte HD o consentimiento/cuota invalida (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /ai/director/query:
+    post:
+      summary: Consulta KPIs certificados K1..K11 sin SQL libre (VETO-14)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DirectorQueryRequest"
+      responses:
+        "200":
+          description: Respuesta deterministica verificada contra Capa Semantica
+  /integrations/whatsapp/embedded-signup:
+    post:
+      summary: Finaliza vinculacion Meta Embedded Signup + Coexistence (CU-02)
+      responses:
+        "200":
+          description: Canal WABA y phone_number_id cifrados en Key Vault
+  /webhooks/whatsapp/meta:
+    post:
+      summary: Webhook oficial Meta Cloud API + Coexistence (<50 ms, X-Hub-Signature-256)
+      security: []
+      parameters:
+        - name: X-Hub-Signature-256
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aceptado y encolado via Outbox
+        "401":
+          description: Firma HMAC invalida sobre raw body (VETO-09)
+  /webhooks/payments/wompi/{webhook_endpoint_token}:
+    post:
+      summary: Webhook oficial Wompi por token opaco de tenant (<50 ms, SHA-256 checksum)
+      security: []
+      parameters:
+        - name: webhook_endpoint_token
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 24
+        - name: X-Event-Checksum
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aceptado e idempotente
+        "401":
+          description: Checksum SHA-256 invalido (VETO-09)
+  /support/break-glass:
+    post:
+      summary: Genera grant temporal <= 4h revocable en <5s (VETO-10)
+      responses:
+        "201":
+          description: Grant emitido
+components:
+  securitySchemes:
+    oauth2Pkce:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.beautyintelligence.co/oauth2/authorize
+          tokenUrl: https://auth.beautyintelligence.co/oauth2/token
+          scopes:
+            portal:read: Lectura catalogo y citas propias
+            booking:write: Gestion agenda y cobros anticipo
+            admin:manage: Gobierno empresa y sedes
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AppointmentIdPath:
+      name: appointment_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance, trace_id]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        trace_id: { type: string, minLength: 32, maxLength: 32 }
+    OtpRequest:
+      type: object
+      required: [tenant_slug, phone_e164, turnstile_token]
+      properties:
+        tenant_slug: { type: string }
+        phone_e164: { type: string, pattern: "^\\+57[0-9]{10}$" }
+        turnstile_token: { type: string }
+    OtpVerifyRequest:
+      type: object
+      required: [tenant_slug, phone_e164, code]
+      properties:
+        tenant_slug: { type: string }
+        phone_e164: { type: string }
+        code: { type: string, pattern: "^[0-9]{6}$" }
+    ServiceCreateRequest:
+      type: object
+      required: [vertical_code, name, price_cop, cleanup_buffer_min, attributes_json]
+      properties:
+        vertical_code: { type: string }
+        name: { type: string, minLength: 2, maxLength: 140 }
+        price_cop: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,4})?$" }
+        cleanup_buffer_min: { type: integer, minimum: 0 }
+        attributes_json: { type: object }
+    AvailabilityRequest:
+      type: object
+      required: [branch_id, date_local, service_ids, mode]
+      properties:
+        branch_id: { type: string, format: uuid }
+        date_local: { type: string, format: date }
+        service_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        mode: { type: string, enum: [COMBINED_AUTO, SEQUENTIAL_ONLY] }
+    AppointmentCreateRequest:
+      type: object
+      required: [branch_id, client_id, service_ids, start_at, has_complex_ai_design]
+      properties:
+        branch_id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        service_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        start_at: { type: string, format: date-time }
+        has_complex_ai_design: { type: boolean }
+        tryon_session_id: { type: ["string", "null"], format: uuid }
+    AppointmentResponse:
+      type: object
+      required: [appointment_id, status, total_cop, deposit_required_cop]
+      properties:
+        appointment_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - PENDING_TECH_VALIDATION
+            - HOLD_PENDING_PAYMENT
+            - CONFIRMED
+            - CHECKED_IN
+            - IN_PROGRESS
+            - COMPLETED
+            - NO_SHOW
+            - CANCELLED
+            - EXPIRED
+        hold_expires_at: { type: ["string", "null"], format: date-time }
+        validation_expires_at: { type: ["string", "null"], format: date-time }
+        total_cop: { type: string }
+        deposit_required_cop: { type: string }
+    TechValidationActionRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [APPROVE, REQUEST_ADJUSTMENT, REJECT] }
+        proposed_duration_min: { type: ["integer", "null"], minimum: 15 }
+    AppointmentCancelRequest:
+      type: object
+      required: [reason_code, refund_preference]
+      properties:
+        reason_code: { type: string, enum: [CLIENT_RETRACTO, CLIENT_RESCHEDULE, SALON_FORCE_MAJEURE] }
+        refund_preference: { type: string, enum: [ORIGINAL_METHOD_IF_ELIGIBLE, WALLET_CREDIT] }
+    WaitlistCreateRequest:
+      type: object
+      required: [branch_id, client_id, service_ids, preferred_date]
+      properties:
+        branch_id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        service_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        preferred_date: { type: string, format: date }
+    CheckoutIntentRequest:
+      type: object
+      required: [appointment_id, method, redirect_return_url]
+      properties:
+        appointment_id: { type: string, format: uuid }
+        method: { type: string, enum: [QR_BREB, WOMPI_REDIRECT] }
+        redirect_return_url: { type: string, format: uri }
+    CheckoutIntentResponse:
+      type: object
+      required: [payment_tx_id, method, expiration_time, amount_cop]
+      properties:
+        payment_tx_id: { type: string, format: uuid }
+        method: { type: string, enum: [QR_BREB, WOMPI_REDIRECT] }
+        breb_qr_payload: { type: ["string", "null"] }
+        redirect_url: { type: ["string", "null"], format: uri }
+        expiration_time: { type: string, format: date-time }
+        amount_cop: { type: string }
+    ArcoCreateRequest:
+      type: object
+      required: [client_id, request_type, detail]
+      properties:
+        client_id: { type: string, format: uuid }
+        request_type: { type: string, enum: [CONSULTA, RECLAMO, SUPRESION] }
+        detail: { type: string, minLength: 5, maxLength: 1000 }
+    BiometricConsentRequest:
+      type: object
+      required: [tenant_slug, purpose_code, accepted, policy_version]
+      anyOf:
+        - required: [client_id]
+        - required: [subject_session_hash]
+      properties:
+        tenant_slug: { type: string }
+        client_id: { type: ["string", "null"], format: uuid }
+        subject_session_hash: { type: ["string", "null"], minLength: 32, maxLength: 64 }
+        purpose_code: { type: string, enum: [TRYON_EPHEMERAL_15M, TRYON_APPOINTMENT_72H] }
+        accepted: { type: boolean }
+        policy_version: { type: string }
+    VisualTryOnRequest:
+      type: object
+      required: [vertical_code, consent_id, target_color_lab, turnstile_token]
+      properties:
+        vertical_code: { type: string, enum: [NAIL_STUDIO, BROW_STUDIO, HAIR_STUDIO] }
+        consent_id: { type: string, format: uuid }
+        target_color_lab: { type: string }
+        turnstile_token: { type: string }
+    DirectorQueryRequest:
+      type: object
+      required: [metric_id, date_from, date_to]
+      properties:
+        metric_id: { type: string, enum: [K1, K2, K3, K4, K5, K6, K7, K8, K9, K10, K11] }
+        date_from: { type: string, format: date }
+        date_to: { type: string, format: date }
+        branch_id: { type: ["string", "null"], format: uuid }

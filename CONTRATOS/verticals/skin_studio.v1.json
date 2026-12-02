@@ -1,0 +1,64 @@
+{
+  "schema_version": "2020-12",
+  "vertical_code": "SKIN_STUDIO",
+  "display_name": "Skin Studio (Cosmetologia Ornamental CIIU 9602)",
+  "manifest_version": "1.0.0",
+  "rollout_wave": "OLA_3_FLAG",
+  "ciiu_scope": "9602",
+  "biological_cycle_days": 30,
+  "min_cleanup_buffer_min": 15,
+  "required_capabilities": ["limpieza_facial_cosmetica", "hidratacion_no_invasiva", "masaje_facial"],
+  "required_resources": ["SKIN_CABIN"],
+  "stage_templates": [
+    {
+      "stage_code": "SKIN_COSMETIC_SESSION",
+      "stage_type": "WORK_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 50,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "SKIN_CABIN_STERILIZE",
+      "stage_type": "CLEANUP_BUFFER",
+      "requires_pro_active": false,
+      "default_duration_min": 15,
+      "station_policy": "SANITIZE_LOCK"
+    }
+  ],
+  "compatibility_dag": {
+    "parallel_allowed_with": [],
+    "hard_mutex_with": ["HAIR_COLOR_APPLY", "LASH_APPLICATION"],
+    "precedence_rules": []
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["cosmetic_skin_type", "non_invasive_protocol", "non_medical_disclaimer_ack"],
+    "properties": {
+      "cosmetic_skin_type": { "type": "string", "enum": ["SECA", "MIXTA", "GRASA", "SENSIBLE", "NORMAL"] },
+      "non_invasive_protocol": {
+        "type": "string",
+        "enum": ["LIMPIEZA_COSMETICA", "HIDRATACION_PROFUNDA", "VAPOR_OZONO_SUAVE", "DRENAJE_COSMETICO"]
+      },
+      "non_medical_disclaimer_ack": { "type": "boolean", "const": true }
+    }
+  },
+  "ai_visual_hooks": {
+    "on_device_supported": false,
+    "hd_cloud_supported": false,
+    "max_delta_e00": null,
+    "arcface_min_score": null,
+    "requires_tech_validation_for_complex": false
+  },
+  "ui_descriptors": {
+    "client_widget_type": "skin_cosmetic_closed_questionnaire",
+    "accent_token": "--bi-vertical-skin",
+    "supports_express_flow": false
+  },
+  "compliance_flags": {
+    "enforce_cleanup_biosafety": true,
+    "require_non_medical_disclaimer": true,
+    "dlp_clinical_block_enabled": true,
+    "forbidden_free_text_notes": true
+  }
+}

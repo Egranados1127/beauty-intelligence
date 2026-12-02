@@ -1,0 +1,69 @@
+{
+  "schema_version": "2020-12",
+  "vertical_code": "BROW_STUDIO",
+  "display_name": "Brow Studio",
+  "manifest_version": "1.0.0",
+  "rollout_wave": "OLA_1_MVP",
+  "ciiu_scope": "9602",
+  "biological_cycle_days": 21,
+  "min_cleanup_buffer_min": 5,
+  "required_capabilities": ["diseno_cejas", "laminado_cejas", "pigmentacion_henna"],
+  "required_resources": ["BROW_CHAIR"],
+  "stage_templates": [
+    {
+      "stage_code": "BROW_DESIGN_WORK",
+      "stage_type": "WORK_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 25,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "BROW_LAMINATE_GAP",
+      "stage_type": "PROCESSING_GAP_TIME",
+      "requires_pro_active": false,
+      "default_duration_min": 15,
+      "max_processing_extension_min": 0,
+      "station_policy": "MOVE_TO_PARALLEL"
+    },
+    {
+      "stage_code": "BROW_CLEANUP",
+      "stage_type": "CLEANUP_BUFFER",
+      "requires_pro_active": false,
+      "default_duration_min": 5,
+      "station_policy": "SANITIZE_LOCK"
+    }
+  ],
+  "compatibility_dag": {
+    "parallel_allowed_with": ["HAIR_EXPOSITION_GAP", "NAIL_PREP_AND_ART"],
+    "hard_mutex_with": ["LASH_APPLICATION"],
+    "precedence_rules": []
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["brow_arch", "technique"],
+    "properties": {
+      "brow_arch": { "type": "string", "enum": ["NATURAL", "SUAVE", "ARQUEADA", "RECTA"] },
+      "technique": { "type": "string", "enum": ["DEPILACION_HILO", "CERA", "HENNA", "LAMINADO", "HIBRIDO"] },
+      "pigment_tone_lab": { "type": "string" }
+    }
+  },
+  "ai_visual_hooks": {
+    "on_device_supported": true,
+    "hd_cloud_supported": true,
+    "max_delta_e00": 3.5,
+    "arcface_min_score": 0.94,
+    "requires_tech_validation_for_complex": false
+  },
+  "ui_descriptors": {
+    "client_widget_type": "brow_golden_ratio_mapper",
+    "accent_token": "--bi-vertical-brow",
+    "supports_express_flow": false
+  },
+  "compliance_flags": {
+    "enforce_cleanup_biosafety": true,
+    "require_non_medical_disclaimer": false,
+    "dlp_clinical_block_enabled": false,
+    "forbidden_free_text_notes": false
+  }
+}

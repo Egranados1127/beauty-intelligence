@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://beautyintelligence.co/schemas/vertical_manifest.schema.json",
+  "title": "VerticalManifest",
+  "description": "Contrato declarativo Plugin Engine (CAPA 2) para especialidades de BEAUTY INTELLIGENCE sin acoplamiento al nucleo (ADR-06).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "vertical_code",
+    "display_name",
+    "manifest_version",
+    "rollout_wave",
+    "ciiu_scope",
+    "biological_cycle_days",
+    "min_cleanup_buffer_min",
+    "required_capabilities",
+    "required_resources",
+    "stage_templates",
+    "compatibility_dag",
+    "attribute_schema",
+    "ai_visual_hooks",
+    "ui_descriptors",
+    "compliance_flags"
+  ],
+  "properties": {
+    "schema_version": { "const": "2020-12" },
+    "vertical_code": {
+      "type": "string",
+      "pattern": "^[A-Z0-9_]{3,24}$"
+    },
+    "display_name": { "type": "string", "minLength": 3, "maxLength": 64 },
+    "manifest_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "rollout_wave": { "type": "string", "enum": ["OLA_1_MVP", "OLA_2_FLAG", "OLA_3_FLAG"] },
+    "ciiu_scope": { "type": "string", "const": "9602" },
+    "biological_cycle_days": { "type": "integer", "minimum": 7, "maximum": 180 },
+    "min_cleanup_buffer_min": { "type": "integer", "minimum": 0, "maximum": 60 },
+    "required_capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+    },
+    "required_resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[A-Z0-9_]+$" }
+    },
+    "stage_templates": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stage_code", "stage_type", "requires_pro_active", "default_duration_min", "station_policy"],
+        "properties": {
+          "stage_code": { "type": "string", "pattern": "^[A-Z0-9_]+$" },
+          "stage_type": {
+            "type": "string",
+            "enum": ["WORK_TIME", "PROCESSING_GAP_TIME", "FINISH_TIME", "CLEANUP_BUFFER"]
+          },
+          "requires_pro_active": { "type": "boolean" },
+          "default_duration_min": { "type": "integer", "minimum": 1, "maximum": 360 },
+          "max_processing_extension_min": { "type": "integer", "minimum": 0, "maximum": 30 },
+          "station_policy": {
+            "type": "string",
+            "enum": ["EXCLUSIVE", "MOVE_TO_PARALLEL", "SHARED_QUEUE", "SANITIZE_LOCK"]
+          }
+        }
+      }
+    },
+    "compatibility_dag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parallel_allowed_with", "hard_mutex_with", "precedence_rules"],
+      "properties": {
+        "parallel_allowed_with": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z0-9_]+$" } },
+        "hard_mutex_with": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z0-9_]+$" } },
+        "precedence_rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule_id", "before_stage", "after_stage", "condition_flag"],
+            "properties": {
+              "rule_id": { "type": "string" },
+              "before_stage": { "type": "string", "pattern": "^[A-Z0-9_]+$" },
+              "after_stage": { "type": "string", "pattern": "^[A-Z0-9_]+$" },
+              "condition_flag": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "attribute_schema": {
+      "type": "object",
+      "required": ["type", "additionalProperties", "properties"],
+      "properties": {
+        "type": { "const": "object" },
+        "additionalProperties": { "type": "boolean" },
+        "required": { "type": "array", "items": { "type": "string" } },
+        "properties": { "type": "object" }
+      }
+    },
+    "ai_visual_hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on_device_supported", "hd_cloud_supported", "max_delta_e00", "arcface_min_score", "requires_tech_validation_for_complex"],
+      "properties": {
+        "on_device_supported": { "type": "boolean" },
+        "hd_cloud_supported": { "type": "boolean" },
+        "max_delta_e00": { "type": ["number", "null"], "minimum": 0.5, "maximum": 10.0 },
+        "arcface_min_score": { "type": ["number", "null"], "minimum": 0.5, "maximum": 1.0 },
+        "requires_tech_validation_for_complex": { "type": "boolean" }
+      }
+    },
+    "ui_descriptors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["client_widget_type", "accent_token", "supports_express_flow"],
+      "properties": {
+        "client_widget_type": { "type": "string", "minLength": 3 },
+        "accent_token": { "type": "string", "pattern": "^--bi-vertical-[a-z-]+$" },
+        "supports_express_flow": { "type": "boolean" }
+      }
+    },
+    "compliance_flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enforce_cleanup_biosafety", "require_non_medical_disclaimer", "dlp_clinical_block_enabled", "forbidden_free_text_notes"],
+      "properties": {
+        "enforce_cleanup_biosafety": { "type": "boolean" },
+        "require_non_medical_disclaimer": { "type": "boolean" },
+        "dlp_clinical_block_enabled": { "type": "boolean" },
+        "forbidden_free_text_notes": { "type": "boolean" }
+      }
+    }
+  }
+}

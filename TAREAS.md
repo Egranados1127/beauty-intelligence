@@ -1,0 +1,102 @@
+# TAREAS.md — DESGLOSE TRAZABLE SDD (`BEAUTY INTELLIGENCE` N3)
+
+**Fuente Única de Verdad:** [`SPEC.md`](./SPEC.md) · **Contratos:** [`CONTRATOS/`](./CONTRATOS/) · **Verificador:** [`verificar.py`](./verificar.py)  
+**Regla de Trazabilidad:** Ningún commit de construcción (Fase 4+) se ejecuta sin referenciar un `[TASK-XX]` vinculado a un `[REQ-XX]` y un criterio en `verificar.py`.
+
+---
+
+## Pistas Paralelas Pre-Construcción (Fase 1 & Fase 2)
+| ID | Requisito / Gate | Tarea Concreta | Responsable | Entregable / Criterio Done |
+|---|---|---|---|---|
+| **TASK-00A** | Gate 1 IA | Ejecutar los 4 PoCs Visuales IA (`$2.260 USD`, 4 sem.) en hardware Android gama media CO (`Nail`, `Hair Color`, `Brow`, `Lash`). | IA + UX/UI | MOS `>= 4.0–4.2`, $\Delta E_{00} \le 3.0/4.5$, `0%` artefacto ocular (`Lash HD` condicionado). |
+| **TASK-00B** | Legal / WTP | Contratar revisión jurídica Ley 1581/711/2300 + EIP SIC (`$12M COP`), lab 3 teléfonos CO (`$3,5M`) y validación WTP (`n=40 + n>=200`). | Seguridad + Mercado + UX | EIP firmada, DPA listo, reporte WTP y 3 dispositivos físicos operativos. |
+| **TASK-00C** | Ruta Externa | Radicar **Meta Tech Provider + App Review** (Coexistence), solicitar **Azure OpenAI MAM (`ContentLogging: false`)** y acuerdo **Alanube/Matias** FEV SaaS. | Integraciones + Seguridad | Radicado Meta aprobado, MAM ZDR activo en `East US 2`, credenciales sandbox Alanube. |
+
+---
+
+## Fase 4 & Fase 5: `Beauty Core` + `Vertical Engine` (Paralelo sobre Gate SDD-0)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-01** | `REQ-01` | `core_iam` / SQL | Implementar migración Alembic inicial (`001_schemas_and_rls.sql`) con 9 schemas y roles `beauty_migrator`, `beauty_app_rw`, `beauty_bi_ro`. | `SEC-MVP-01`, `SEC-MVP-02` | `done` |
+| **TASK-02** | `REQ-01` | `shared_kernel` | Implementar `AtomicUnitOfWork` con `set_config('app.tenant_id', ..., true)` y `TenantConnectionRouter` compatible PgBouncer `:6432` (`statement_cache_size=0`). | `SEC-MVP-03`, `SRE-MVP-06` | `done` |
+| **TASK-03** | `REQ-01` | `core_iam` | Implementar CRUD multiempresa/multisede/profesionales multi-sede y PEP retornando `404` RFC 9457 ante fugas cross-tenant. | `SEC-MVP-01`, `test_rfc9457` | `done` |
+| **TASK-04** | `REQ-02` | `shared_kernel` | Implementar `Puentes` (`contract/` Ports), `MoneyCOP` (`NUMERIC(19,4)` + `ROUND_HALF_EVEN` + Largest Remainder) y `ColombiaCalendarService`. | `test_boundaries`, `test_money_cop` | `done` |
+| **TASK-05** | `REQ-02` | `integration_ops` | Implementar `OutboxRelay` (`SELECT ... FOR UPDATE SKIP LOCKED`, CloudEvents 1.0, W3C `traceparent`) y `TenantRedisClient` con `CACHE_TTL_S=0`. | `SRE-MVP-02`, `test_redis_kill_switch` | `done` |
+| **TASK-06** | `REQ-03` | `vertical_engine` | Implementar cargador y validador `JSON Schema Draft 2020-12` para `VerticalManifest` + tabla `vertical_manifests`. | `test_vertical_manifests` | `done` |
+| **TASK-07** | `REQ-03` | `vertical_engine` | Implementar `vertical_activations` por sucursal + Feature Flags por Ola (`OLA_1_MVP`, `OLA_2_FLAG`, `OLA_3_FLAG`). | `test_extensibility_7th` | `done` |
+| **TASK-08** | `REQ-03` | `catalog_core` | Implementar `service_definitions` con validación dinámica de `attributes_json` contra el manifiesto activo y referencias HEX/$L^*a^*b^*$. | `test_vertical_manifests` | `done` |
+| **TASK-09** | `REQ-03` | `core_iam`/`verticals` | Implementar gestión de habilidades `professional_skills` y compatibilidad de recursos `resource_stations`. | `test_vertical_manifests` | `done` |
+| **TASK-10** | `REQ-04` | `vertical_engine`/`crm` | Implementar disclaimer bloqueante `SKIN_STUDIO`, `additionalProperties: false` y filtro determinístico DLP `skin_studio_dlp_blocklist.json` (`422`). | `SEC-MVP-08` | `done` |
+
+---
+
+## Fase 6: Motor Inteligente de Reservas y Comisiones (`booking_ops` + `finance_saas`)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-11** | `REQ-05` | `booking_ops` | Implementar modelo `appointments` $\rightarrow$ `appointment_items` $\rightarrow$ `appointment_stages` $\rightarrow$ `appointment_stage_allocations` con `EXCLUDE USING gist`. | `OPS-MVP-03` | `done` |
+| **TASK-12** | `REQ-05` | `booking_ops` | Implementar algoritmo determinístico de disponibilidad multi-recurso (`Lavacabezas`, `Lámpara UV`) y factor $\alpha_p$ sin alterar `processing_gap_time`. | `OPS-MVP-01`, `OPS-MVP-09`, `OPS-MVP-10` | `done` |
+| **TASK-13** | `REQ-05` | `booking_ops` | Implementar resolvedor DAG combinado paralelo/secuencial (ej. *Corte+Color+Cejas+Uñas*, fusión SMED lavado, `HARD_MUTEX`) y `LeanScore(t)`. | `OPS-MVP-02` | `done` |
+| **TASK-14** | `REQ-05` | `booking_ops` | Implementar máquina de estados completa incluyendo `PENDING_TECH_VALIDATION` con `validation_expires_at` y `HOLD` dinámico (`30m` normal / `15m` vie-sáb). | `OPS-MVP-03`, `DEC-OPS-01` | `done` |
+| **TASK-15** | `REQ-05` | `booking_ops` | Exponer endpoint `/booking/availability` y `/booking/appointments` (`p95 < 150 ms`) sin llamadas a LLM ni queries N+1. | `OPS-MVP-10` | `done` |
+| **TASK-16** | `REQ-06` | `booking_ops` | Implementar candado Poka-Yoke de bioseguridad (`Res. 2827/2006`, `422` si `cleanup_buffer_min = 0` en Nail/Lash/Skin/Barber). | `OPS-MVP-07` | `done` |
+| **TASK-17** | `REQ-06` | `booking_ops`/`finance` | Implementar reglas de anticipo (`>= $120k` / `> 90m` / `score < 55`), retracto automático 5 días hábiles `Ley 1480 Art. 47` y job conciliador previo a expirar holds. | `OPS-MVP-04`, `OPS-MVP-05` | `done` |
+| **TASK-18** | `REQ-06` | `booking_ops` | Implementar `Smart Waitlist` reactiva por oleadas de máximo 3 mensajes `Utility` filtrados por duración factible. | `OPS-MVP-06` | `done` |
+| **TASK-19** | `REQ-07` | `finance_saas` | Implementar los 3 esquemas de comisiones Colombia (`SALARY_PLUS_GOAL`, `PCT_NET_SUPPLIES`, `CHAIR_RENTAL`), propinas exentas e inmutabilidad `COMPLETED`. | `OPS-MVP-08` | `done` |
+
+---
+
+## Fase 9: Pagos SAQ A, DIAN SaaS y WhatsApp Cloud API (`CAPA 5`)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-20** | `REQ-08` | `payment_dian_adapters` | Implementar adaptador Wompi BYO (`Pure Redirect SAQ A` + `expiration_time = hold - 60s`) y generador server-side QR Bre-B. | `SEC-MVP-14` | `done` |
+| **TASK-21** | `REQ-08` | `integration_webhooks` | Implementar webhook Wompi (`< 50 ms`, checksum SHA-256 `compare_digest` raw body, idempotencia) + reconciliador cada 5 min. | `SEC-MVP-09`, `OPS-MVP-04` | `done` |
+| **TASK-22** | `REQ-08` | `payment_dian_adapters` | Implementar Flujo B SaaS (cobro suscripciones + recargas IA) y emisión automática FEV SaaS UBL 2.1 propia vía Alanube/Matias. | `test_dian_saas_fev` | `done` |
+| **TASK-23** | `REQ-09` | `messaging_compliance` | Implementar onboarding Embedded Signup (`BYO Meta Card`), adaptador Meta Cloud API (`20 MPS`) y consolidación estricta **1 burbuja/turno**. | `test_wa_1_bubble` | `done` |
+| **TASK-24** | `REQ-09` | `integration_webhooks` | Implementar webhook Meta (`X-Hub-Signature-256` raw body) + detección `smb_message_echoes` para pausar bot y monitor regla 7–14d Coexistence. | `SEC-MVP-09` | `done` |
+| **TASK-25** | `REQ-09` | `messaging_compliance` | Implementar `Ley2300ComplianceGate` (`America/Bogota`, `ColombiaCalendarService`, `"STOP"` `<1s`, **bloqueo duro campañas Marketing sin RNE CRC**). | `SEC-MVP-07` | `done` |
+| **TASK-26** | `REQ-09` | `messaging_compliance` | Implementar adaptadores Resend (Email transaccional), Web Push PWA Pro y hard-cap SMS emergencia (`1/4/12` mes). | `test_wa_golden` | `done` |
+
+---
+
+## Fase 8: `Beauty AI Engine` & `analytics_gold` (`CAPA 3` + BI)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-27** | `REQ-10` | `ai_privacy_gateway` | Implementar ingestión segura con strip 100% tags EXIF/GPS, contenedor privado `CMK` TTL `15m/24h/72h` y emisión SAS `<= 10 min` al abrir portal. | `SEC-MVP-05`, `SEC-MVP-06` | `done` |
+| **TASK-28** | `REQ-10` | `ai_privacy_gateway` | Implementar `consent_records` anónimo/autenticado (5 checkboxes desmarcados) sin bloquear reserva sin IA, + enrutador LiteLLM exclusivo ZDR/MAM. | `SEC-MVP-04` | `done` |
+| **TASK-29** | `REQ-10` | `ai_privacy_gateway` | Implementar `ai_credit_ledger` doble entrada (`HOLD/COMMIT/ROLLBACK`), cuotas `25/100/220/450` + hard-cap Redis `2` anon Turnstile + `3` OTP. | `test_ai_credit_rollback` | `done` |
+| **TASK-30** | `REQ-10` | `ai_visual_studio` | Implementar pipeline cloud `SAM 2` + `FLUX/Vertex` con post-calibración CIE $L^*a^*b^*$ ($\Delta E_{00}$) y QA ArcFace (`<= 0` artefacto ocular Lash). | `test_lab_delta_e` | `done` |
+| **TASK-31** | `REQ-10` | `ai_content_ml` | Implementar generación de contenido comercial SVG determinístico y scoring Bayesiano de re-reserva por ciclo biológico vertical. | `test_vertical_manifests` | `done` |
+| **TASK-32** | `REQ-11` | `ai_conversational` | Implementar `AI Beauty Advisor` (Hybrid RAG `pgvector` + `FORCE RLS` + BM25 + `bge-reranker-v2-m3`) sin parámetro `tenant_id` en tool LLM. | `test_rag_rls` | `done` |
+| **TASK-33** | `REQ-11` | `ai_conversational` | Implementar `WhatsApp AI Agent` en LangGraph con firewall anti-prompt-injection y enlace a `BookingCommandPort`. | `test_wa_golden` | `done` |
+| **TASK-34** | `REQ-11` | `analytics_gold` | Implementar modelos `dbt Core` incrementales (`K1..K11`) manteniendo `FORCE RLS` (cero `CREATE OR REPLACE`) y Balance Check `< 0.01 COP`. | `test_bi_gold_balance` | `done` |
+| **TASK-35** | `REQ-11` | `ai_conversational` | Implementar `AI Business Director` sobre Capa Semántica con nodo verificador numérico `0,00%` error (**cero Text-to-SQL**). | `SEC-MVP-13` | `done` |
+
+---
+
+## Fase 7: `Experience Engine` (`apps/web` Next.js 16) + Seguridad + SRE (`Fases 4–10`)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-36** | `REQ-12` | `experience_web` | Configurar Next.js 16 + `openapi-typescript` + tokens W3C OKLCH 3 capas + auto-contraste WCAG 2.2 AA (`Brand Kit`) y 5 estados por vista. | `test_openapi_ts_sync`, `test_axe_wcag22` | `done` |
+| **TASK-37** | `REQ-12` | `experience_web` | Implementar Portal Público `/{slug}` Zero-App (`< 150 KB` First Load JS), `InAppBrowserGuard` (IG/TikTok) y `<input capture="user">`. | `test_4g_150kb`, `test_webview_guard` | `done` |
+| **TASK-38** | `REQ-12` | `experience_web` | Implementar motor declarativo de widgets por vertical (`Nail`, `Brow`, `Lash`, `Hair`, `Barber`, `Skin`) y Checkout híbrido Bre-B SSE + Wompi Redirect. | `test_e2e_dom_ids` | `done` |
+| **TASK-39** | `REQ-12` | `experience_web` | Implementar Edge AI On-Device (`MediaPipe` + `onnxruntime-web <= 8 MB` INT8 lazy en Web Worker + `Photo-First` `<=3GB RAM` + CSP `'wasm-unsafe-eval'`). | `test_4g_150kb` | `done` |
+| **TASK-40** | `REQ-12` | `experience_web` | Implementar PWA Profesional *Thumb-Zone* (`>=48x48px`), `IndexedDB` offline-first, botón `"+15m"` y bandeja `PENDING_TECH_VALIDATION`. | `test_axe_wcag22` | `done` |
+| **TASK-41** | `REQ-12` | `experience_web` | Implementar Consola Admin (2 tarjetas Devengado vs Caja, Comprobante Interno + CSV sin botón DIAN muerto) y Backoffice Superadmin Break-Glass. | `test_e2e_dom_ids` | `done` |
+| **TASK-42** | `REQ-13` | `core_iam` | Integrar OAuth 2.1 + PKCE (`S256`) con Microsoft Entra External ID + Entra ID Workforce (FIDO2 Superadmin). | `SEC-MVP-12` | `done` |
+| **TASK-43** | `REQ-13` | `core_iam`/`audit` | Implementar protocolo *Break-Glass* (`<=4h`, MFA step-up, claim `act`, revocación `<5s` Redis) y auditoría WORM *hash chain* SHA-256 + WORM Blob 5a. | `SEC-MVP-10`, `SEC-MVP-11` | `done` |
+| **TASK-44** | `REQ-13` | `crm_growth` | Implementar Perfil 360° unificado intra-tenant (`0` biometría), RFM ciclo biológico, Wallet, Referidos antifraude y Paquetes simples. | `test_arco_sla_anonymizer` | `done` |
+| **TASK-45** | `REQ-13` | `crm_growth` | Implementar bandeja ARCO (`10/15` días hábiles, `"RECLAMO EN TRAMITE"`, función `beauty_anonymizer` `SECURITY DEFINER`). | `test_arco_sla_anonymizer` | `done` |
+| **TASK-46** | `REQ-14` | `infra` / `observability` | Implementar Terraform `East US 2` + DR `South Central US` (ACA `min>=1`, `D2ds_v5`, Service Bus 5 colas, Key Vault Workload Identity, Docker UID 1001). | `SRE-MVP-05`, `SRE-MVP-07` | `done` |
+| **TASK-47** | `REQ-14` | `observability` | Instrumentar OpenTelemetry W3C `traceparent` + PII Scrubber cero fugas + `/health` & `/ready` + Circuit Breakers + `tail-based sampling`. | `SRE-MVP-01..04`, `SEC-MVP-15` | `done` |
+| **TASK-48** | `REQ-14` | `03_Despliegue` + `qa` | Construir lanzador real `03_Despliegue/iniciar_beauty_intelligence.bat`, completar todos los `--stage` de `verificar.py` y ejecutar Gate 2/3 PITR GameDay. | `SRE-MVP-07`, `SRE-MVP-08` | `done` |
+
+---
+
+## Fase 11: Evolución Mobile-First v2.1 (Framework React/Vite + MediaPipe Edge + Registro Previo 100% In-App)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-49** | `REQ-15` | `SPEC.md` + `TAREAS.md` | Formalizar Delta `SPEC.md` v2.1 (`CU-15`, `CU-16`, stack Vite/React/MediaPipe bajo `:8000`). | `STATIC-01..04` | `done` |
+| **TASK-50** | `REQ-15` | `pilot_api` | Implementar endpoints de Registro Previo (`/clients/register`, `/session`, `/me`), Mis Citas in-app, aprobación/rechazo de ajustes, reprogramación, mensajes internos y ARCO (`404` PEP + `422` DLP). | `VERIFY-V21-01..03` | `done` |
+| **TASK-51** | `REQ-15` | `experience_web` + `ai_engine` | Instalar `Vite + React 19 + Tailwind + Vaul + Framer Motion + Lucide + Zustand + @mediapipe/tasks-vision` y construir Web Worker con `HandLandmarker` + `FaceLandmarker` + `ImageSegmenter` y doble buffer `rAF` 60fps (`<= 960 px`). | `VERIFY-V21-04` | `done` |
+| **TASK-52** | `REQ-15` | `experience_web` + `entrypoint` | Construir App Mobile-First (`Estudio`, `Agendar`, `Mis Citas`, `Perfil`, `Registro Previo`, 0 salidas `wa.me`), sincronizar Admin (chat/ajustes) y servir `apps/web/dist/` desde FastAPI `:8000`. | `VERIFY-V21-04..05` | `done` |
+| **TASK-53** | `REQ-15` | `qa` + `verificar.py` | Ejecutar `tsc --noEmit`, `vite build`, `pytest` y Playwright móvil `360x800` (`0` overflow horizontal, `>= 44/48px` targets, detección mano real). | `VERIFY-V21-01..05` | `done` |

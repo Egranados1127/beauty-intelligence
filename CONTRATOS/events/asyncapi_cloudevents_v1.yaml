@@ -1,0 +1,80 @@
+asyncapi: 3.0.0
+info:
+  title: BEAUTY INTELLIGENCE CloudEvents 1.0 Bus Contract
+  version: 1.0.0
+  description: >
+    Eventos asincronos emitidos desde integration_ops.outbox_events hacia Azure Service Bus (ADR-03 / SRE-MVP-02/05).
+    Todos los eventos exigen specversion 1.0, tenantid UUID y W3C traceparent.
+channels:
+  q.payments.critical:
+    address: q.payments.critical
+    messages:
+      paymentApproved:
+        $ref: "#/components/messages/PaymentApprovedV1"
+  q.booking.events:
+    address: q.booking.events
+    messages:
+      bookingConfirmed:
+        $ref: "#/components/messages/BookingConfirmedV1"
+      slotFreed:
+        $ref: "#/components/messages/SlotFreedV1"
+  q.wa.tx:
+    address: q.wa.tx
+    messages:
+      whatsappInbound:
+        $ref: "#/components/messages/WhatsappInboundV1"
+      smbMessageEcho:
+        $ref: "#/components/messages/SmbMessageEchoV1"
+  q.ai.hd:
+    address: q.ai.hd
+    messages:
+      aiDesignGenerated:
+        $ref: "#/components/messages/AiDesignGeneratedV1"
+  q.audit.worm:
+    address: q.audit.worm
+    messages:
+      auditRecorded:
+        $ref: "#/components/messages/AuditRecordedV1"
+components:
+  messages:
+    PaymentApprovedV1:
+      name: payment.approved.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    BookingConfirmedV1:
+      name: booking.confirmed.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    SlotFreedV1:
+      name: slot.freed.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    WhatsappInboundV1:
+      name: whatsapp.inbound.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    SmbMessageEchoV1:
+      name: smb_message_echo.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    AiDesignGeneratedV1:
+      name: ai_design.generated.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+    AuditRecordedV1:
+      name: audit.recorded.v1
+      payload:
+        $ref: "#/components/schemas/CloudEventBase"
+  schemas:
+    CloudEventBase:
+      type: object
+      required: [specversion, id, source, type, time, tenantid, traceparent, data]
+      properties:
+        specversion: { const: "1.0" }
+        id: { type: string, format: uuid }
+        source: { type: string }
+        type: { type: string }
+        time: { type: string, format: date-time }
+        tenantid: { type: string, format: uuid }
+        traceparent: { type: string, pattern: "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" }
+        data: { type: object }

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "law_reference": "Ley Estatutaria 1581 de 2012 (Arts. 14 y 15) + Decreto 1074 de 2015",
+  "calendar_service": "ColombiaCalendarService",
+  "sla_business_days": {
+    "CONSULTA": {
+      "max_business_days": 10,
+      "early_alert_business_days": 7,
+      "extension_max_business_days": 5
+    },
+    "RECLAMO": {
+      "max_business_days": 15,
+      "early_alert_business_days": 11,
+      "extension_max_business_days": 8,
+      "in_dispute_legend": "RECLAMO EN TRAMITE",
+      "in_dispute_legend_sla_business_days": 2
+    }
+  },
+  "anonymizer_function": "crm_growth.beauty_anonymizer",
+  "preserve_fiscal_audit_hashes": true
+}

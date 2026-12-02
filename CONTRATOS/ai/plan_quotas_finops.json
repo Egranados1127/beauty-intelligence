@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0.0",
+  "veto_refs": ["VETO-FIN-01", "VETO-FIN-02", "VETO-FIN-03", "VETO-FIN-05"],
+  "currency": "COP",
+  "plans": {
+    "STARTER_SOLO": {
+      "monthly_price_cop": 59900,
+      "annual_monthly_eq_cop": 50900,
+      "max_branches": 1,
+      "max_professionals": 1,
+      "ai_hd_credits_monthly": 25,
+      "ai_advisor_sessions_monthly": 20,
+      "wa_ai_conversations_monthly": 0,
+      "sms_emergency_cap_monthly": 1,
+      "sales_channel": "SELF_SERVE_ONLY"
+    },
+    "BOUTIQUE_PRO": {
+      "monthly_price_cop": 139900,
+      "annual_monthly_eq_cop": 118900,
+      "max_branches": 1,
+      "max_professionals": 4,
+      "ai_hd_credits_monthly": 100,
+      "ai_advisor_sessions_monthly": 100,
+      "wa_ai_conversations_monthly": 250,
+      "sms_emergency_cap_monthly": 4,
+      "sales_channel": "INSIDE_SALES"
+    },
+    "ESTUDIO_CRECIMIENTO": {
+      "monthly_price_cop": 259900,
+      "annual_monthly_eq_cop": 220900,
+      "max_branches": 1,
+      "max_professionals": 12,
+      "ai_hd_credits_monthly": 220,
+      "ai_advisor_sessions_monthly": 300,
+      "wa_ai_conversations_monthly": 700,
+      "sms_emergency_cap_monthly": 12,
+      "sales_channel": "CONSULTATIVE"
+    },
+    "MULTISEDE": {
+      "base_monthly_price_cop": 459900,
+      "extra_branch_price_cop": 169800,
+      "base_branches": 2,
+      "base_professionals": 20,
+      "ai_hd_credits_monthly_base": 450,
+      "ai_hd_credits_extra_branch": 200,
+      "ai_advisor_sessions_monthly": 850,
+      "wa_ai_conversations_monthly": 2000,
+      "sms_emergency_cap_monthly": 24,
+      "sales_channel": "B2B_DIRECT"
+    }
+  },
+  "public_tryon_anti_abuse_hard_caps": {
+    "on_device_u1_limit": "UNLIMITED",
+    "anonymous_hd_turnstile_max": 2,
+    "otp_verified_extra_hd_max": 3,
+    "biometric_ttl_anonymous_min": 15,
+    "biometric_ttl_default_hours": 24,
+    "biometric_ttl_confirmed_validation_hours": 72,
+    "sas_url_max_ttl_minutes": 10
+  },
+  "topup_packs_cop": [
+    { "credits": 100, "price_cop": 29900, "validity_days": 60 },
+    { "credits": 300, "price_cop": 79900, "validity_days": 60 },
+    { "credits": 1000, "price_cop": 229900, "validity_days": 90 }
+  ]
+}

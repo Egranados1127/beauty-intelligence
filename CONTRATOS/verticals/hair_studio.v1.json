@@ -1,0 +1,91 @@
+{
+  "schema_version": "2020-12",
+  "vertical_code": "HAIR_STUDIO",
+  "display_name": "Hair Studio",
+  "manifest_version": "1.0.0",
+  "rollout_wave": "OLA_2_FLAG",
+  "ciiu_scope": "9602",
+  "biological_cycle_days": 55,
+  "min_cleanup_buffer_min": 5,
+  "required_capabilities": ["corte_femenino", "coloracion", "balayage", "alisado", "cepillado"],
+  "required_resources": ["COLOR_CHAIR", "CUT_CHAIR", "WASH_BASIN"],
+  "stage_templates": [
+    {
+      "stage_code": "HAIR_COLOR_APPLY",
+      "stage_type": "WORK_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 40,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "HAIR_EXPOSITION_GAP",
+      "stage_type": "PROCESSING_GAP_TIME",
+      "requires_pro_active": false,
+      "default_duration_min": 45,
+      "max_processing_extension_min": 0,
+      "station_policy": "MOVE_TO_PARALLEL"
+    },
+    {
+      "stage_code": "HAIR_WASH_STAGE",
+      "stage_type": "FINISH_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 20,
+      "station_policy": "SHARED_QUEUE"
+    },
+    {
+      "stage_code": "HAIR_CUT_STAGE",
+      "stage_type": "FINISH_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 40,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "HAIR_CLEANUP",
+      "stage_type": "CLEANUP_BUFFER",
+      "requires_pro_active": false,
+      "default_duration_min": 5,
+      "station_policy": "SANITIZE_LOCK"
+    }
+  ],
+  "compatibility_dag": {
+    "parallel_allowed_with": ["BROW_DESIGN_WORK", "NAIL_PREP_AND_ART"],
+    "hard_mutex_with": ["LASH_APPLICATION"],
+    "precedence_rules": [
+      {
+        "rule_id": "DAG_WASH_BEFORE_CUT",
+        "before_stage": "HAIR_WASH_STAGE",
+        "after_stage": "HAIR_CUT_STAGE",
+        "condition_flag": "COMBINED_COLOR_AND_CUT == true"
+      }
+    ]
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["hair_length", "hair_density"],
+    "properties": {
+      "hair_length": { "type": "string", "enum": ["CORTO", "MEDIO", "LARGO", "EXTRA_LARGO"] },
+      "hair_density": { "type": "string", "enum": ["BAJA", "MEDIA", "ALTA"] },
+      "undertone_level": { "type": "integer", "minimum": 1, "maximum": 10 },
+      "target_formula_lab": { "type": "string" }
+    }
+  },
+  "ai_visual_hooks": {
+    "on_device_supported": true,
+    "hd_cloud_supported": true,
+    "max_delta_e00": 4.5,
+    "arcface_min_score": 0.88,
+    "requires_tech_validation_for_complex": true
+  },
+  "ui_descriptors": {
+    "client_widget_type": "hair_undertone_color_simulator",
+    "accent_token": "--bi-vertical-hair",
+    "supports_express_flow": false
+  },
+  "compliance_flags": {
+    "enforce_cleanup_biosafety": true,
+    "require_non_medical_disclaimer": false,
+    "dlp_clinical_block_enabled": false,
+    "forbidden_free_text_notes": false
+  }
+}

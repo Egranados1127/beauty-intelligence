@@ -1,0 +1,69 @@
+version: "1.0.0"
+governance:
+  owner: "Director_Data_BI + Director_Financiero_Valor_Negocio"
+  single_source_of_truth: true
+  text_to_sql_forbidden: true
+  veto_ref: "VETO-14"
+  currency: "COP"
+  storage_precision: "NUMERIC(19,4)"
+  rounding_mode: "ROUND_HALF_EVEN"
+  balance_check:
+    max_allowed_diff_cop: 0.01
+    gold_table: "analytics_gold.fct_financial_recognized"
+    rls_enforced: true
+kpis:
+  - id: "K1"
+    code: "net_operating_revenue_cop"
+    name: "Ingreso Neto Operativo Devengado"
+    formula: "SUM(gross_price - discount - iva_cop) WHERE status IN ('COMPLETED') OR redemptions"
+    excludes: ["future_appointment_deposits", "unredeemed_gift_cards", "tips"]
+  - id: "K2"
+    code: "gross_cash_collected_cop"
+    name: "Flujo de Caja Recaudado"
+    formula: "SUM(amount_paid_cop WHERE status = 'APPROVED') - SUM(refunds_cop)"
+    excludes: []
+  - id: "K3"
+    code: "avg_ticket_visit_cop"
+    name: "Ticket Promedio Real por Visita"
+    formula: "SUM(net_operating_revenue_cop) / COUNT(DISTINCT visit_id WHERE status = 'COMPLETED')"
+    excludes: []
+  - id: "K4"
+    code: "effective_occupancy_rate"
+    name: "Tasa de Ocupacion Efectiva"
+    formula: "SUM(productive_minutes_unique) / (SUM(scheduled_minutes) - SUM(authorized_blocks_minutes))"
+    excludes: ["double_counted_processing_gap"]
+  - id: "K5"
+    code: "rebooking_rate_nd"
+    name: "Tasa de Re-reserva a 30d/60d y Ciclo Vertical"
+    formula: "COUNT(unique_clients_rebooked_within_window) / COUNT(unique_clients_completed_m0)"
+    excludes: []
+  - id: "K6"
+    code: "no_show_rate_and_loss"
+    name: "Tasa de No-Show y Perdida Evitable COP"
+    formula: "COUNT(NO_SHOW) / COUNT(COMPLETED + NO_SHOW + LATE_CANCEL_LT_2H)"
+    excludes: []
+  - id: "K7"
+    code: "ai_v2b_conversion_rate"
+    name: "Conversion Visual-to-Booking IA"
+    formula: "COUNT(ai_sessions_converted_within_7d) / COUNT(unique_ai_visual_sessions)"
+    excludes: []
+  - id: "K8"
+    code: "vertical_margin_cop"
+    name: "Margen de Contribucion por Vertical"
+    formula: "net_revenue_v - supplies_cost_v - commission_cop_v - gateway_fee_cop_v"
+    excludes: ["tips"]
+  - id: "K9"
+    code: "client_net_ltv_cop"
+    name: "LTV Neto del Cliente"
+    formula: "SUM(contribution_margin_cop) OVER (PARTITION BY tenant_id, client_id)"
+    excludes: []
+  - id: "K10"
+    code: "cohort_retention_m0_m12"
+    name: "Retencion de Cohortes M0..M12"
+    formula: "COUNT(DISTINCT client_id in M_k) / COUNT(DISTINCT client_id in Cohort_M0)"
+    excludes: []
+  - id: "K11"
+    code: "saas_control_plane_kpis"
+    name: "KPIs SaaS Superadministrador (Sin PII de Clientes)"
+    formula: "Aggregated billing ledger: MRR_COP, ARR_COP, NRR_pct, Logo_Churn_pct, ARPU_COP, AI_WA_COGS_COP, Gross_Margin_pct"
+    excludes: ["end_client_pii"]

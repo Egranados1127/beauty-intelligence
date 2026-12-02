@@ -1,0 +1,205 @@
+import { create } from 'zustand';
+import type {
+  AppointmentRecord,
+  BootstrapPayload,
+  ClientProfile,
+  DetectedAnchors,
+  NavTab,
+  VerticalCode,
+} from './types';
+import { defaultAnchorsForVertical } from './visionEngine';
+
+interface AppState {
+  slug: string;
+  bootstrap: BootstrapPayload | null;
+  loading: boolean;
+  error: string | null;
+
+  activeTab: NavTab;
+  activeVertical: VerticalCode;
+  selectedServiceIds: string[];
+
+  // Sesión previa clienta (WhatsApp = solo puerta inicial, todo lo demás in-app)
+  clientToken: string | null;
+  clientProfile: ClientProfile | null;
+  appointments: AppointmentRecord[];
+
+  // Parámetros por vertical
+  nail: { shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
+  brow: { arch: string; technique: string; pigmentId: string; showGoldenRatio: boolean };
+  lash: { curl: string; effect: string; length: string; toneId: string; careAck: boolean };
+  hair: { technique: string; familyId: string; colorId: string; currentLevel: number };
+  barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
+  skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
+
+  // Foto propia, MediaPipe landmarks y slider 60fps
+  userPhotoCanvas: HTMLCanvasElement | null;
+  userPhotoDataUrl: string | null;
+  inspirationDataUrl: string | null;
+  anchorsByVertical: Partial<Record<VerticalCode, DetectedAnchors>>;
+  selectedNailIdx: number;
+  splitPct: number;
+  aiStatusText: string;
+
+  // Actions
+  setSlug: (slug: string) => void;
+  setBootstrap: (data: BootstrapPayload) => void;
+  setLoading: (v: boolean) => void;
+  setError: (msg: string | null) => void;
+  setActiveTab: (tab: NavTab) => void;
+  setActiveVertical: (v: VerticalCode) => void;
+  toggleServiceId: (id: string) => void;
+  setClientSession: (token: string | null, profile: ClientProfile | null) => void;
+  setAppointments: (apts: AppointmentRecord[]) => void;
+
+  patchNail: (p: Partial<AppState['nail']>) => void;
+  patchBrow: (p: Partial<AppState['brow']>) => void;
+  patchLash: (p: Partial<AppState['lash']>) => void;
+  patchHair: (p: Partial<AppState['hair']>) => void;
+  patchBarber: (p: Partial<AppState['barber']>) => void;
+  patchSkin: (p: Partial<AppState['skin']>) => void;
+
+  setUserPhoto: (canvas: HTMLCanvasElement | null, dataUrl: string | null) => void;
+  setInspirationDataUrl: (url: string | null) => void;
+  setAnchorsForVertical: (v: VerticalCode, anchors: DetectedAnchors) => void;
+  setSelectedNailIdx: (idx: number) => void;
+  setSplitPct: (pct: number) => void;
+  setAiStatusText: (txt: string) => void;
+}
+
+const TOKEN_STORAGE_KEY = (slug: string) => `bi_client_token_${slug}`;
+
+export function loadStoredToken(slug: string): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY(slug));
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredToken(slug: string, token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY(slug), token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY(slug));
+  } catch {}
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  slug: document.body.getAttribute('data-tenant-slug') || 'deicy-yuliana',
+  bootstrap: null,
+  loading: true,
+  error: null,
+
+  activeTab: 'studio',
+  activeVertical: 'NAIL_STUDIO',
+  selectedServiceIds: [],
+
+  clientToken: null,
+  clientProfile: null,
+  appointments: [],
+
+  nail: {
+    shape: 'ALMENDRA',
+    length: 'MEDIO',
+    system: 'SEMIPERMANENTE',
+    design: 'BABY_BOOMER',
+    familyId: 'rojos',
+    colorId: 'r-vino',
+  },
+  brow: {
+    arch: 'SUAVE',
+    technique: 'HENNA',
+    pigmentId: 'b-chocolate',
+    showGoldenRatio: true,
+  },
+  lash: {
+    curl: 'C',
+    effect: 'HIBRIDA',
+    length: '9-12',
+    toneId: 'l-carbon',
+    careAck: false,
+  },
+  hair: {
+    technique: 'BALAYAGE',
+    familyId: 'rubios',
+    colorId: 'h-73',
+    currentLevel: 3,
+  },
+  barber: {
+    cutStyle: 'MID_FADE',
+    beardRitual: false,
+    hotTowel: false,
+  },
+  skin: {
+    skinType: 'MIXTA',
+    protocol: 'LIMPIEZA_COSMETICA',
+    nonMedicalAck: false,
+  },
+
+  userPhotoCanvas: null,
+  userPhotoDataUrl: null,
+  inspirationDataUrl: null,
+  anchorsByVertical: {},
+  selectedNailIdx: 2,
+  splitPct: 18,
+  aiStatusText: 'Modelo interactiva lista · Toca Cámara o Foto para probar en ti',
+
+  setSlug: (slug) => set({ slug }),
+  setBootstrap: (bootstrap) => {
+    const active = (bootstrap.tenant.active_verticals?.[0] || 'NAIL_STUDIO') as VerticalCode;
+    const firstSrv = bootstrap.services.find((s) => s.vertical_code === active);
+    set({
+      bootstrap,
+      loading: false,
+      error: null,
+      activeVertical: active,
+      selectedServiceIds: firstSrv ? [firstSrv.id] : [],
+    });
+  },
+  setLoading: (loading) => set({ loading }),
+  setError: (error) => set({ error, loading: false }),
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveVertical: (v) => {
+    const { bootstrap } = get();
+    const firstSrv = bootstrap?.services.find((s) => s.vertical_code === v);
+    set({
+      activeVertical: v,
+      selectedServiceIds: firstSrv ? [firstSrv.id] : [],
+    });
+  },
+  toggleServiceId: (id) =>
+    set((s) => {
+      const exists = s.selectedServiceIds.includes(id);
+      if (exists && s.selectedServiceIds.length === 1) return s;
+      return {
+        selectedServiceIds: exists
+          ? s.selectedServiceIds.filter((x) => x !== id)
+          : [...s.selectedServiceIds, id],
+      };
+    }),
+  setClientSession: (clientToken, clientProfile) => {
+    saveStoredToken(get().slug, clientToken);
+    set({ clientToken, clientProfile });
+  },
+  setAppointments: (appointments) => set({ appointments }),
+
+  patchNail: (p) => set((s) => ({ nail: { ...s.nail, ...p } })),
+  patchBrow: (p) => set((s) => ({ brow: { ...s.brow, ...p } })),
+  patchLash: (p) => set((s) => ({ lash: { ...s.lash, ...p } })),
+  patchHair: (p) => set((s) => ({ hair: { ...s.hair, ...p } })),
+  patchBarber: (p) => set((s) => ({ barber: { ...s.barber, ...p } })),
+  patchSkin: (p) => set((s) => ({ skin: { ...s.skin, ...p } })),
+
+  setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) => set({ userPhotoCanvas, userPhotoDataUrl }),
+  setInspirationDataUrl: (inspirationDataUrl) => set({ inspirationDataUrl }),
+  setAnchorsForVertical: (v, anchors) =>
+    set((s) => ({ anchorsByVertical: { ...s.anchorsByVertical, [v]: anchors } })),
+  setSelectedNailIdx: (selectedNailIdx) => set({ selectedNailIdx }),
+  setSplitPct: (splitPct) => set({ splitPct }),
+  setAiStatusText: (aiStatusText) => set({ aiStatusText }),
+}));
+
+export function getOrInitAnchors(state: AppState, v?: VerticalCode): DetectedAnchors {
+  const code = v || state.activeVertical;
+  return state.anchorsByVertical[code] || defaultAnchorsForVertical(code);
+}

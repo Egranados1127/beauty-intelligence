@@ -1,0 +1,70 @@
+{
+  "schema_version": "2020-12",
+  "vertical_code": "NAIL_STUDIO",
+  "display_name": "Nail Studio",
+  "manifest_version": "1.0.0",
+  "rollout_wave": "OLA_1_MVP",
+  "ciiu_scope": "9602",
+  "biological_cycle_days": 18,
+  "min_cleanup_buffer_min": 10,
+  "required_capabilities": ["manicure_semipermanente", "unas_acrilicas", "pedicure_spa", "nail_art"],
+  "required_resources": ["MANI_TABLE", "UV_LED_LAMP", "PEDI_SPA_CHAIR"],
+  "stage_templates": [
+    {
+      "stage_code": "NAIL_PREP_AND_ART",
+      "stage_type": "WORK_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 50,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "NAIL_BIOSECURITY_CLEANUP",
+      "stage_type": "CLEANUP_BUFFER",
+      "requires_pro_active": false,
+      "default_duration_min": 10,
+      "station_policy": "SANITIZE_LOCK"
+    }
+  ],
+  "compatibility_dag": {
+    "parallel_allowed_with": ["HAIR_EXPOSITION_GAP"],
+    "hard_mutex_with": ["HAIR_CUT_STAGE", "LASH_APPLICATION"],
+    "precedence_rules": [
+      {
+        "rule_id": "DAG_HAIR_WASH_BEFORE_NAIL",
+        "before_stage": "HAIR_WASH_STAGE",
+        "after_stage": "NAIL_PREP_AND_ART",
+        "condition_flag": "UV_GEL_WATER_SAFE == false"
+      }
+    ]
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["nail_shape", "nail_length", "polish_system"],
+    "properties": {
+      "nail_shape": { "type": "string", "enum": ["ALMENDRA", "CUADRADA", "COFFIN", "STILETTO", "NATURAL"] },
+      "nail_length": { "type": "string", "enum": ["CORTO", "MEDIO", "LARGO", "XL"] },
+      "polish_system": { "type": "string", "enum": ["TRADICIONAL", "SEMIPERMANENTE", "ACRILICO", "POLYGEL", "PRESS_ON"] },
+      "catalog_color_lab": { "type": "string" },
+      "art_complexity": { "type": "string", "enum": ["LISO", "FRANCES", "NAIL_ART_BASICO", "NAIL_ART_AVANZADO"] }
+    }
+  },
+  "ai_visual_hooks": {
+    "on_device_supported": true,
+    "hd_cloud_supported": true,
+    "max_delta_e00": 3.0,
+    "arcface_min_score": null,
+    "requires_tech_validation_for_complex": true
+  },
+  "ui_descriptors": {
+    "client_widget_type": "nail_morphology_swatch_designer",
+    "accent_token": "--bi-vertical-nail",
+    "supports_express_flow": false
+  },
+  "compliance_flags": {
+    "enforce_cleanup_biosafety": true,
+    "require_non_medical_disclaimer": false,
+    "dlp_clinical_block_enabled": false,
+    "forbidden_free_text_notes": false
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schema_version": "2020-12",
+  "vertical_code": "LASH_STUDIO",
+  "display_name": "Lash Studio",
+  "manifest_version": "1.0.0",
+  "rollout_wave": "OLA_1_MVP",
+  "ciiu_scope": "9602",
+  "biological_cycle_days": 20,
+  "min_cleanup_buffer_min": 10,
+  "required_capabilities": ["extensiones_pestanas", "lifting_pestanas", "retoque_pestanas"],
+  "required_resources": ["LASH_STRETCHER"],
+  "stage_templates": [
+    {
+      "stage_code": "LASH_APPLICATION",
+      "stage_type": "WORK_TIME",
+      "requires_pro_active": true,
+      "default_duration_min": 90,
+      "station_policy": "EXCLUSIVE"
+    },
+    {
+      "stage_code": "LASH_CLEANUP",
+      "stage_type": "CLEANUP_BUFFER",
+      "requires_pro_active": false,
+      "default_duration_min": 10,
+      "station_policy": "SANITIZE_LOCK"
+    }
+  ],
+  "compatibility_dag": {
+    "parallel_allowed_with": [],
+    "hard_mutex_with": ["BROW_DESIGN_WORK", "HAIR_WASH_STAGE", "NAIL_PREP_AND_ART"],
+    "precedence_rules": []
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["curl_type", "effect_style", "thickness_mm"],
+    "properties": {
+      "curl_type": { "type": "string", "enum": ["J", "B", "C", "CC", "D", "L"] },
+      "effect_style": { "type": "string", "enum": ["CLASICA", "HIBRIDA", "VOLUMEN_RUSO", "CAT_EYE", "LIFTING"] },
+      "thickness_mm": { "type": "string", "enum": ["0.05", "0.07", "0.10", "0.15"] },
+      "length_mm": { "type": "string", "enum": ["8-11", "9-12", "10-13", "11-14"] },
+      "dry_24h_ack": { "type": "boolean" }
+    }
+  },
+  "ai_visual_hooks": {
+    "on_device_supported": true,
+    "hd_cloud_supported": false,
+    "max_delta_e00": 3.5,
+    "arcface_min_score": 0.90,
+    "requires_tech_validation_for_complex": false
+  },
+  "ui_descriptors": {
+    "client_widget_type": "lash_curl_effect_visualizer",
+    "accent_token": "--bi-vertical-lash",
+    "supports_express_flow": false
+  },
+  "compliance_flags": {
+    "enforce_cleanup_biosafety": true,
+    "require_non_medical_disclaimer": false,
+    "dlp_clinical_block_enabled": false,
+    "forbidden_free_text_notes": false
+  }
+}

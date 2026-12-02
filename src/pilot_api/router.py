@@ -1,0 +1,376 @@
+"""Rutas FastAPI Reales Multi-Tenant (White-Label SaaS) para BEAUTY INTELLIGENCE.
+Expone gestión de salones, personalización de marca (logo, eslogan, colores), disponibilidad real,
+agendamiento con bloqueo GIST, probador virtual con cámara/foto + colorimetría CIE Lab y panel admin.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Literal, Optional
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from src.pilot_api.store import get_saas_store
+
+router = APIRouter(prefix="/api/v1", tags=["Beauty Intelligence SaaS API"])
+
+
+class TenantCreatePayload(BaseModel):
+    brand_name: str = Field(..., min_length=2, max_length=80)
+    slug: Optional[str] = None
+    owner_name: Optional[str] = None
+    municipality: str = Field(default="Caldas, Antioquia", max_length=80)
+    slogan: str = Field(default="", max_length=160)
+    address: str = Field(default="", max_length=160)
+    whatsapp_e164: str = Field(default="", max_length=30)
+    primary_color: str = Field(default="#8B2635")
+    accent_color: str = Field(default="#C8A27A")
+    bg_color: str = Field(default="#FCF9F6")
+    logo_data_url: Optional[str] = None
+    active_verticals: Optional[List[str]] = None
+    admin_pin: str = Field(default="1234", min_length=4, max_length=12)
+
+
+class BrandUpdatePayload(BaseModel):
+    brand_name: Optional[str] = None
+    slogan: Optional[str] = None
+    owner_name: Optional[str] = None
+    municipality: Optional[str] = None
+    address: Optional[str] = None
+    whatsapp_e164: Optional[str] = None
+    instagram_handle: Optional[str] = None
+    business_hours: Optional[str] = None
+    logo_data_url: Optional[str] = None
+    active_verticals: Optional[List[str]] = None
+    theme: Optional[Dict[str, str]] = None
+    admin_pin: Optional[str] = None
+
+
+class AvailabilityPayload(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    service_ids: List[str] = Field(..., min_length=1)
+    professional_id: Optional[str] = "ANY"
+    extra_minutes: int = Field(default=0, ge=0, le=240)
+    extra_price_cop: int = Field(default=0, ge=0)
+
+
+class AppointmentCreatePayload(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    service_ids: List[str] = Field(..., min_length=1)
+    professional_id: Optional[str] = "ANY"
+    client_name: str = Field(..., min_length=2, max_length=100)
+    client_phone: str = Field(..., min_length=7, max_length=25)
+    payment_method: str = Field(default="EN_SEDE")
+    look_reference: Optional[Dict[str, Any]] = None
+    design_brief: Optional[Dict[str, Any]] = None
+    extra_minutes: int = Field(default=0, ge=0, le=240)
+    extra_price_cop: int = Field(default=0, ge=0)
+    notes: str = Field(default="", max_length=400)
+    needs_tech_validation: bool = False
+
+
+class TryOnAnalyzePayload(BaseModel):
+    vertical_code: str = Field(default="NAIL_STUDIO")
+    image_base64: Optional[str] = None
+    consent_biometric: bool = False
+    consent_ephemeral: bool = False
+    consent_zdr: bool = False
+
+
+class ServiceCreatePayload(BaseModel):
+    vertical_code: str
+    name: str = Field(..., min_length=2, max_length=100)
+    description: str = Field(default="", max_length=300)
+    price_cop: int = Field(..., ge=1000)
+    work_duration_min: int = Field(..., ge=10, le=360)
+    cleanup_buffer_min: Optional[int] = Field(default=None, ge=0, le=60)
+
+
+class ProfessionalCreatePayload(BaseModel):
+    display_name: str = Field(..., min_length=2, max_length=80)
+    role: str = Field(default="Especialista", max_length=80)
+    bio: str = Field(default="", max_length=240)
+    skills: Optional[List[str]] = None
+    shift_start: str = Field(default="08:00")
+    shift_end: str = Field(default="19:00")
+
+
+class AppointmentActionPayload(BaseModel):
+    action: str
+    extra_minutes: int = Field(default=0, ge=0, le=240)
+    extra_price_cop: int = Field(default=0, ge=0)
+    tech_note: str = Field(default="", max_length=300)
+
+
+class ClientRegisterPayload(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
+    phone_e164: str = Field(..., min_length=7, max_length=25)
+    email: str = Field(default="", max_length=120)
+    client_pin: str = Field(..., pattern=r"^\d{4,6}$")
+    accept_ley1581: bool = False
+    marketing_opt_in: bool = False
+    style_preferences: str = Field(default="", max_length=240)
+
+
+class ClientLoginPayload(BaseModel):
+    phone_e164: str = Field(..., min_length=7, max_length=25)
+    client_pin: Optional[str] = None
+    appointment_code: Optional[str] = None
+
+
+class ClientDesignDecisionPayload(BaseModel):
+    decision: Literal["APPROVE_ADJUSTMENT", "REJECT_AND_CANCEL"]
+    comment: str = Field(default="", max_length=300)
+
+
+class ClientReschedulePayload(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    professional_id: Optional[str] = "ANY"
+
+
+class AppointmentMessagePayload(BaseModel):
+    body: str = Field(..., min_length=1, max_length=500)
+
+
+class ClientArcoPayload(BaseModel):
+    request_type: Literal["ACCESO_CONSULTA", "RECTIFICACION", "SUPRESION", "REVOCATORIA_CONSENTIMIENTO"] = "ACCESO_CONSULTA"
+    reason: str = Field(default="", max_length=300)
+
+
+class PinVerifyPayload(BaseModel):
+    pin: str
+
+
+class ArcoCreatePayload(BaseModel):
+    client_name: str = Field(..., min_length=2)
+    request_type: str = Field(default="ACCESO_CONSULTA")
+
+
+@router.get("/tenants")
+async def list_tenants():
+    store = get_saas_store()
+    return {
+        "default_slug": store.state.get("default_slug", "deicy-yuliana"),
+        "tenants": store.list_tenants_summary(),
+    }
+
+
+@router.post("/tenants", status_code=201)
+async def create_tenant(payload: TenantCreatePayload):
+    store = get_saas_store()
+    return store.create_tenant(payload.model_dump())
+
+
+def _read_active_public_url() -> Optional[str]:
+    from pathlib import Path
+    url_file = Path(__file__).resolve().parents[2] / "data" / "public_url.txt"
+    if not url_file.exists():
+        return None
+    val = url_file.read_text(encoding="utf-8").strip().rstrip("/")
+    return val if val.startswith("https://") else None
+
+
+@router.get("/public/tenants/{slug}/bootstrap")
+async def public_tenant_bootstrap(slug: str):
+    store = get_saas_store()
+    data = store.get_bootstrap(slug)
+    pub = _read_active_public_url()
+    if pub:
+        data["public_base_url"] = pub
+    return data
+
+
+@router.post("/public/tenants/{slug}/availability")
+async def public_tenant_availability(slug: str, payload: AvailabilityPayload):
+    store = get_saas_store()
+    return store.get_availability(
+        slug=slug,
+        target_date_iso=payload.date,
+        service_ids=payload.service_ids,
+        professional_id=payload.professional_id,
+        extra_minutes=payload.extra_minutes,
+        extra_price_cop=payload.extra_price_cop,
+    )
+
+
+@router.post("/public/tenants/{slug}/appointments", status_code=201)
+async def public_create_appointment(
+    slug: str,
+    payload: AppointmentCreatePayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    data = payload.model_dump()
+    if x_client_token:
+        _, client = store._require_client_session(slug, x_client_token)
+        data["client_id"] = client["client_id"]
+    return store.create_appointment(slug, data)
+
+
+@router.post("/public/tenants/{slug}/clients/register", status_code=201)
+async def public_client_register(slug: str, payload: ClientRegisterPayload):
+    store = get_saas_store()
+    return store.register_client(slug, payload.model_dump())
+
+
+@router.post("/public/tenants/{slug}/clients/session")
+async def public_client_login(slug: str, payload: ClientLoginPayload):
+    store = get_saas_store()
+    return store.login_client(slug, payload.model_dump())
+
+
+@router.get("/public/tenants/{slug}/clients/me")
+async def public_client_me(
+    slug: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.get_client_profile(slug, x_client_token)
+
+
+@router.get("/public/tenants/{slug}/clients/me/appointments")
+async def public_client_appointments(
+    slug: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return {"appointments": store.get_client_appointments(slug, x_client_token)}
+
+
+@router.post("/public/tenants/{slug}/clients/me/appointments/{appointment_id}/design-decision")
+async def public_client_design_decision(
+    slug: str,
+    appointment_id: str,
+    payload: ClientDesignDecisionPayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.client_design_decision(slug, x_client_token, appointment_id, payload.decision, payload.comment)
+
+
+@router.post("/public/tenants/{slug}/clients/me/appointments/{appointment_id}/reschedule")
+async def public_client_reschedule(
+    slug: str,
+    appointment_id: str,
+    payload: ClientReschedulePayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.client_reschedule_appointment(
+        slug, x_client_token, appointment_id, payload.date, payload.start_time, payload.professional_id
+    )
+
+
+@router.get("/public/tenants/{slug}/clients/me/appointments/{appointment_id}/messages")
+async def public_client_get_messages(
+    slug: str,
+    appointment_id: str,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return {"messages": store.get_appointment_messages(slug, x_client_token, appointment_id)}
+
+
+@router.post("/public/tenants/{slug}/clients/me/appointments/{appointment_id}/messages", status_code=201)
+async def public_client_post_message(
+    slug: str,
+    appointment_id: str,
+    payload: AppointmentMessagePayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.post_appointment_message(
+        slug, appointment_id, sender_role="CLIENT", body=payload.body, token=x_client_token
+    )
+
+
+@router.post("/public/tenants/{slug}/clients/me/arco", status_code=201)
+async def public_client_arco(
+    slug: str,
+    payload: ClientArcoPayload,
+    x_client_token: Optional[str] = Header(default=None, alias="X-Client-Token"),
+):
+    store = get_saas_store()
+    return store.file_client_arco(slug, x_client_token, payload.request_type, payload.reason)
+
+
+@router.post("/public/tenants/{slug}/tryon-analyze")
+async def public_tryon_analyze(slug: str, payload: TryOnAnalyzePayload):
+    store = get_saas_store()
+    return store.analyze_tryon_photo(
+        slug=slug,
+        vertical_code=payload.vertical_code,
+        image_base64=payload.image_base64,
+        consent_biometric=payload.consent_biometric,
+        consent_ephemeral=payload.consent_ephemeral,
+        consent_zdr=payload.consent_zdr,
+    )
+
+
+@router.post("/admin/tenants/{slug}/verify-pin")
+async def admin_verify_pin(slug: str, payload: PinVerifyPayload):
+    store = get_saas_store()
+    valid = store.verify_admin_pin(slug, payload.pin)
+    if not valid:
+        raise HTTPException(status_code=401, detail="PIN incorrecto. Verifica e intenta de nuevo.")
+    return {"authenticated": True, "slug": slug}
+
+
+@router.get("/admin/tenants/{slug}/dashboard")
+async def admin_dashboard(slug: str):
+    store = get_saas_store()
+    data = store.get_admin_dashboard(slug)
+    pub = _read_active_public_url()
+    if pub:
+        data.setdefault("share_info", {})["public_base_url"] = pub
+    return data
+
+
+@router.put("/admin/tenants/{slug}/brand")
+async def admin_update_brand(slug: str, payload: BrandUpdatePayload):
+    store = get_saas_store()
+    return store.update_brand(slug, payload.model_dump(exclude_none=True))
+
+
+@router.post("/admin/tenants/{slug}/services", status_code=201)
+async def admin_create_service(slug: str, payload: ServiceCreatePayload):
+    store = get_saas_store()
+    return store.create_service(slug, payload.model_dump(exclude_none=True))
+
+
+@router.delete("/admin/tenants/{slug}/services/{service_id}")
+async def admin_delete_service(slug: str, service_id: str):
+    store = get_saas_store()
+    store.delete_service(slug, service_id)
+    return {"deleted": True, "service_id": service_id}
+
+
+@router.post("/admin/tenants/{slug}/professionals", status_code=201)
+async def admin_create_professional(slug: str, payload: ProfessionalCreatePayload):
+    store = get_saas_store()
+    return store.create_professional(slug, payload.model_dump(exclude_none=True))
+
+
+@router.post("/admin/tenants/{slug}/appointments/{appointment_id}/action")
+async def admin_appointment_action(slug: str, appointment_id: str, payload: AppointmentActionPayload):
+    store = get_saas_store()
+    return store.apply_appointment_action(
+        slug,
+        appointment_id,
+        payload.action,
+        extra_minutes=payload.extra_minutes,
+        extra_price_cop=payload.extra_price_cop,
+        tech_note=payload.tech_note,
+    )
+
+
+@router.post("/admin/tenants/{slug}/appointments/{appointment_id}/messages", status_code=201)
+async def admin_post_appointment_message(slug: str, appointment_id: str, payload: AppointmentMessagePayload):
+    store = get_saas_store()
+    return store.post_appointment_message(slug, appointment_id, sender_role="SALON", body=payload.body)
+
+
+@router.post("/admin/tenants/{slug}/arco", status_code=201)
+async def admin_create_arco(slug: str, payload: ArcoCreatePayload):
+    store = get_saas_store()
+    return store.create_arco_request(slug, payload.client_name, payload.request_type)

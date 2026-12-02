@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0",
+  "law_reference": "Ley 711 de 2001 / Res. 2263 de 2004 / Res. 3100 de 2019 / Res. 1995 de 1999",
+  "veto_ref": "VETO-06",
+  "vertical_code": "SKIN_STUDIO",
+  "http_block_status": 422,
+  "forbidden_terms_normalized": [
+    "botox",
+    "toxina botulinica",
+    "acido hialuronico inyectable",
+    "relleno facial",
+    "biopolimeros",
+    "mesoterapia inyectada",
+    "plasma rico en plaquetas",
+    "prp",
+    "hilos tensores",
+    "lipolisis laser",
+    "cauterizacion",
+    "historia clinica",
+    "diagnostico medico",
+    "cie-10",
+    "receta medica",
+    "formula medica",
+    "prescripcion",
+    "anestesia infiltrada",
+    "cirugia estetica",
+    "sueroterapia",
+    "inyeccion"
+  ]
+}

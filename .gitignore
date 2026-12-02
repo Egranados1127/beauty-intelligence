@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.coverage
+
+# Node / Frontend build caches
+apps/web/node_modules/
+apps/web/.next/
+
+# Runtime local / túnel temporal
+data/beauty_saas_state.json
+data/public_url.txt
+data/*.log
+*.tmp
+.DS_Store
+Thumbs.db

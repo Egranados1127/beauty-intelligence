@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Administración del Salón · Beauty Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css?v=20261202v2">
+</head>
+<body>
+  <!-- Header claramente identificado como Modo Administración -->
+  <header class="site-header">
+    <div class="header-bar">
+      <div class="brand-lockup">
+        <div class="brand-logo-box" id="adm-header-logo">BI</div>
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="badge badge-primary">MODO ADMINISTRACIÓN</span>
+            <span id="adm-header-city" style="font-size:12px; color:var(--text-muted);"></span>
+          </div>
+          <div class="brand-title" id="adm-header-name">Panel de mi Salón</div>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <select id="adm-tenant-selector" class="btn btn-secondary btn-sm" style="min-width:190px; font-weight:600;"></select>
+        <button id="btn-open-new-tenant" class="btn btn-soft btn-sm">+ Nuevo Salón</button>
+        <a id="btn-preview-client" href="/s/deicy-yuliana" target="_blank" class="btn btn-whatsapp btn-sm">👀 Ver como Clienta</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="padding-top:24px; padding-bottom:64px;">
+
+    <!-- Modal / Panel colapsable para crear un nuevo salón (Multi-Tenant) -->
+    <section id="new-tenant-panel" class="card hidden" style="background:var(--surface-muted); margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="font-family:var(--font-display); font-size:20px;">Crear un Nuevo Salón Independiente</h2>
+        <button class="btn btn-soft btn-sm" id="btn-close-new-tenant">Cerrar</button>
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="nt-name">Nombre del salón *</label>
+          <input type="text" id="nt-name" placeholder="Ej. Studio Yuliana Nails">
+        </div>
+        <div class="field">
+          <label for="nt-owner">Dueña / Especialista principal *</label>
+          <input type="text" id="nt-owner" placeholder="Ej. Deicy Yuliana">
+        </div>
+        <div class="field">
+          <label for="nt-city">Municipio / Ciudad *</label>
+          <input type="text" id="nt-city" placeholder="Ej. Caldas, Antioquia">
+        </div>
+        <div class="field">
+          <label for="nt-wa">WhatsApp del salón</label>
+          <input type="tel" id="nt-wa" placeholder="Ej. +573001234567">
+        </div>
+      </div>
+      <div class="field">
+        <label for="nt-slogan">Eslogan</label>
+        <input type="text" id="nt-slogan" placeholder="Tu frase comercial de bienvenida">
+      </div>
+      <button class="btn btn-primary" id="btn-submit-new-tenant">Crear Salón y Obtener Link de WhatsApp</button>
+    </section>
+
+    <!-- Tarjeta Principal: Link de tu App listo para enviar por WhatsApp -->
+    <section class="share-box">
+      <div style="flex:1; min-width:260px;">
+        <span class="badge badge-success" style="margin-bottom:6px;">📲 Tu App lista sin descargar de tiendas (PWA)</span>
+        <h2 style="font-family:var(--font-display); font-size:22px; margin-bottom:6px;">Envía este enlace por WhatsApp a tus clientas</h2>
+        <p style="font-size:13px; color:var(--text-muted); margin-bottom:10px;">
+          Al abrirlo en el celular verán tu logo, tus colores, el probador virtual con su foto y podrán agendar su cita contigo. También pueden guardarla en su pantalla de inicio como una App.
+        </p>
+        <div class="link-pill" id="share-link-display">Cargando enlace...</div>
+        <small id="share-lan-hint" style="display:block; margin-top:6px; font-size:12px; color:var(--text-muted);"></small>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px; min-width:210px;">
+        <a id="btn-send-wa-link" href="#" target="_blank" class="btn btn-whatsapp">📲 Enviar Link por WhatsApp</a>
+        <button id="btn-copy-link" class="btn btn-secondary">📋 Copiar Enlace</button>
+      </div>
+    </section>
+
+    <!-- Navegación Clara del Panel Administrador -->
+    <nav class="admin-nav">
+      <button class="admin-tab active" data-tab="brand">🎨 Mi Marca, Logo y Colores</button>
+      <button class="admin-tab" data-tab="agenda">📅 Agenda de Citas</button>
+      <button class="admin-tab" data-tab="catalog">💅 Servicios y Equipo</button>
+      <button class="admin-tab" data-tab="finance">💰 Caja y Finanzas</button>
+      <button class="admin-tab" data-tab="compliance">🛡️ Privacidad y Auditoría</button>
+    </nav>
+
+    <!-- ===================================================================
+         TAB 1: PERSONALIZAR MI MARCA A MI ANTOJO (LOGO, ESLOGAN, COLORES)
+         =================================================================== -->
+    <section id="tab-brand" class="card">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+        <div>
+          <h2 style="font-family:var(--font-display); font-size:22px;">Personaliza tu entorno a tu antojo</h2>
+          <p style="font-size:13px; color:var(--text-muted);">Cambia tu logo, nombre comercial, eslogan, colores, ubicación y especialidades. Se refleja al instante en tu link de WhatsApp.</p>
+        </div>
+        <span id="wcag-badge" class="badge badge-success">Contraste legible WCAG AA</span>
+      </div>
+
+      <!-- Subida de Logo Real -->
+      <div class="card" style="background:var(--surface-muted); padding:18px; margin-bottom:20px; display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
+        <div class="brand-logo-box" id="brand-logo-preview" style="width:78px; height:78px; font-size:28px;">DY</div>
+        <div style="flex:1; min-width:220px;">
+          <strong style="display:block; font-size:15px; margin-bottom:4px;">Logo de tu Negocio</strong>
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Sube tu logo en PNG, JPG o SVG. Aparecerá en el encabezado de tu App y en el acceso para tus clientas.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <label class="btn btn-primary btn-sm" for="input-logo-upload" style="margin:0;">
+              📤 Subir mi Logo
+              <input type="file" id="input-logo-upload" accept="image/*" class="hidden">
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-remove-logo">Quitar Logo (Usar Iniciales)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="bf-brand-name">Nombre de tu negocio</label>
+          <input type="text" id="bf-brand-name" placeholder="Ej. Deicy Yuliana Beauty Studio">
+        </div>
+        <div class="field">
+          <label for="bf-owner-name">Nombre de la dueña / titular</label>
+          <input type="text" id="bf-owner-name" placeholder="Ej. Deicy Yuliana">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="bf-slogan">Tu Eslogan / Frase de Bienvenida</label>
+        <input type="text" id="bf-slogan" placeholder="Ej. Realzamos tu belleza natural en Caldas, Antioquia">
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="bf-municipality">Municipio / Ciudad</label>
+          <input type="text" id="bf-municipality" placeholder="Ej. Caldas, Antioquia">
+        </div>
+        <div class="field">
+          <label for="bf-address">Dirección o punto de referencia</label>
+          <input type="text" id="bf-address" placeholder="Ej. Calle ..., Barrio ...">
+        </div>
+        <div class="field">
+          <label for="bf-whatsapp">WhatsApp del negocio (para recibir confirmaciones)</label>
+          <input type="tel" id="bf-whatsapp" placeholder="Ej. +573001234567">
+        </div>
+        <div class="field">
+          <label for="bf-hours">Horario de atención visible</label>
+          <input type="text" id="bf-hours" placeholder="Ej. Lunes a Sábado · 8:00 AM a 7:00 PM">
+        </div>
+      </div>
+
+      <!-- Paleta de Colores Libre + Presets -->
+      <div class="card" style="background:var(--surface-muted); padding:18px; margin-bottom:20px;">
+        <strong style="display:block; font-size:14px; margin-bottom:10px;">🎨 Colores de tu Marca</strong>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;" id="color-presets">
+          <button type="button" class="btn btn-secondary btn-sm" data-p="#8B2635" data-a="#C8A27A" data-b="#FCF9F6">🍷 Borgoña Clásico</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-p="#9D3B5E" data-a="#E5B4C2" data-b="#FFF9FB">🌸 Rosa Studio</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-p="#1F5E4B" data-a="#BFA47A" data-b="#F7FAF8">🌿 Esmeralda Spa</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-p="#9C4A33" data-a="#D9A87E" data-b="#FDF9F5">🏺 Terracota Cálido</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-p="#4A352A" data-a="#C5A880" data-b="#FAF7F2">☕ Café Boutique</button>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
+          <div class="field" style="margin:0;">
+            <label for="bf-color-primary">Color Principal</label>
+            <input type="color" id="bf-color-primary" value="#8B2635" style="height:44px; width:100%; border:1px solid var(--border); border-radius:8px; cursor:pointer;">
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="bf-color-accent">Color Acento / Detalles</label>
+            <input type="color" id="bf-color-accent" value="#C8A27A" style="height:44px; width:100%; border:1px solid var(--border); border-radius:8px; cursor:pointer;">
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="bf-color-bg">Color de Fondo</label>
+            <input type="color" id="bf-color-bg" value="#FCF9F6" style="height:44px; width:100%; border:1px solid var(--border); border-radius:8px; cursor:pointer;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Verticales Activas -->
+      <div class="field">
+        <label>Especialidades activas en tu App</label>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px;" id="vertical-checkboxes">
+          <label class="checkbox-row"><input type="checkbox" value="NAIL_STUDIO"> <span>💅 Uñas (Nail Studio)</span></label>
+          <label class="checkbox-row"><input type="checkbox" value="BROW_STUDIO"> <span>👁️ Cejas (Brow Studio)</span></label>
+          <label class="checkbox-row"><input type="checkbox" value="LASH_STUDIO"> <span>✨ Pestañas (Lash Studio)</span></label>
+          <label class="checkbox-row"><input type="checkbox" value="HAIR_STUDIO"> <span>💇 Cabello (Hair Studio)</span></label>
+          <label class="checkbox-row"><input type="checkbox" value="SKIN_STUDIO"> <span>💆 Facial (Skin Studio)</span></label>
+          <label class="checkbox-row"><input type="checkbox" value="BARBER_STUDIO"> <span>💈 Barbería</span></label>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
+        <button class="btn btn-primary" id="btn-save-brand">💾 Guardar Cambios y Actualizar mi App</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         TAB 2: AGENDA DE CITAS EN VIVO (MODO ESPECIALISTA)
+         =================================================================== -->
+    <section id="tab-agenda" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h2 style="font-family:var(--font-display); font-size:22px;">Agenda de Citas en Vivo</h2>
+          <p style="font-size:13px; color:var(--text-muted);">Todas las citas y diseños visuales que tus clientas arman aparecen aquí automáticamente.</p>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btn-refresh-agenda">🔄 Actualizar Agenda</button>
+      </div>
+
+      <div id="pending-validations-banner" class="card hidden" style="background:var(--warning-bg); border-color:#FDE68A; color:var(--warning); padding:12px 16px; margin-bottom:14px; font-size:13px; font-weight:600;"></div>
+
+      <div id="agenda-list" style="display:flex; flex-direction:column; gap:12px;"></div>
+    </section>
+
+    <!-- ===================================================================
+         TAB 3: SERVICIOS Y EQUIPO DE ESPECIALISTAS
+         =================================================================== -->
+    <section id="tab-catalog" class="hidden">
+      <div class="card" style="margin-bottom:20px;">
+        <h2 style="font-family:var(--font-display); font-size:22px; margin-bottom:12px;">Mis Servicios y Precios (COP)</h2>
+        <div id="catalog-services-list" class="services-grid" style="margin-bottom:20px;"></div>
+
+        <div class="card" style="background:var(--surface-muted);">
+          <h3 style="font-size:16px; margin-bottom:12px;">+ Agregar un nuevo servicio</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="nsrv-vertical">Categoría</label>
+              <select id="nsrv-vertical">
+                <option value="NAIL_STUDIO">💅 Uñas</option>
+                <option value="BROW_STUDIO">👁️ Cejas</option>
+                <option value="LASH_STUDIO">✨ Pestañas</option>
+                <option value="HAIR_STUDIO">💇 Cabello</option>
+                <option value="SKIN_STUDIO">💆 Cuidado Facial (Cosmético)</option>
+                <option value="BARBER_STUDIO">💈 Barbería</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nsrv-name">Nombre del servicio *</label>
+              <input type="text" id="nsrv-name" placeholder="Ej. Press-On + Diseño Francés">
+            </div>
+            <div class="field">
+              <label for="nsrv-price">Precio en COP *</label>
+              <input type="number" id="nsrv-price" value="55000" min="1000" step="1000">
+            </div>
+            <div class="field">
+              <label for="nsrv-dur">Duración (minutos) *</label>
+              <input type="number" id="nsrv-dur" value="60" min="15" max="300">
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="nsrv-desc">Descripción breve</label>
+              <input type="text" id="nsrv-desc" placeholder="Qué incluye el servicio">
+            </div>
+            <div class="field">
+              <label for="nsrv-buf">Tiempo de desinfección/limpieza (min)</label>
+              <input type="number" id="nsrv-buf" value="15" min="0" max="60">
+            </div>
+          </div>
+          <div id="nsrv-error" class="card hidden" style="background:var(--danger-bg); color:var(--danger); padding:10px; margin-bottom:12px; font-size:13px;"></div>
+          <button class="btn btn-primary btn-sm" id="btn-add-service">Agregar Servicio al Catálogo</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="font-family:var(--font-display); font-size:22px; margin-bottom:12px;">Equipo de Especialistas</h2>
+        <div id="pros-list" class="services-grid" style="margin-bottom:18px;"></div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="npro-name">Nombre de nueva especialista</label>
+            <input type="text" id="npro-name" placeholder="Ej. Sofía Arango">
+          </div>
+          <div class="field">
+            <label for="npro-role">Especialidad / Rol</label>
+            <input type="text" id="npro-role" placeholder="Ej. Manicurista & Cejas">
+          </div>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btn-add-pro">+ Agregar Especialista</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         TAB 4: CAJA Y FINANZAS
+         =================================================================== -->
+    <section id="tab-finance" class="hidden">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <small>Citas activas hoy</small>
+          <strong id="kpi-today">0</strong>
+        </div>
+        <div class="kpi-card">
+          <small>Ventas agendadas (Devengado)</small>
+          <strong id="kpi-accrual">$ 0</strong>
+        </div>
+        <div class="kpi-card">
+          <small>Caja efectivamente cobrada</small>
+          <strong id="kpi-cash" style="color:var(--success);">$ 0</strong>
+        </div>
+        <div class="kpi-card">
+          <small>IVA estimado (19% sobre completadas)</small>
+          <strong id="kpi-iva">$ 0</strong>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+          <h2 style="font-family:var(--font-display); font-size:20px;">Comprobantes de Citas</h2>
+          <button class="btn btn-secondary btn-sm" id="btn-export-csv">⬇ Descargar CSV Contable</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Fecha</th>
+                <th>Clienta</th>
+                <th>Servicios</th>
+                <th>Total</th>
+                <th>Cobrado</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="finance-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         TAB 5: PRIVACIDAD (ARCO LEY 1581) Y AUDITORÍA WORM
+         =================================================================== -->
+    <section id="tab-compliance" class="hidden">
+      <div class="form-grid" style="gap:20px;">
+        <div class="card">
+          <h2 style="font-family:var(--font-display); font-size:20px; margin-bottom:8px;">Bandeja Habeas Data (ARCO · Ley 1581)</h2>
+          <p style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">Calcula automáticamente los plazos legales en días hábiles colombianos (10 días consultas, 15 días reclamos/supresión).</p>
+          <div class="field">
+            <label for="arco-name">Nombre del titular</label>
+            <input type="text" id="arco-name" placeholder="Ej. Laura Gómez">
+          </div>
+          <div class="field">
+            <label for="arco-type">Tipo de solicitud</label>
+            <select id="arco-type">
+              <option value="ACCESO_CONSULTA">Consulta de datos (10 días hábiles)</option>
+              <option value="RECTIFICACION">Rectificación (15 días hábiles)</option>
+              <option value="SUPRESION">Supresión / Olvido (15 días hábiles)</option>
+            </select>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btn-file-arco">Radicar Solicitud ARCO</button>
+          <div id="arco-list" style="margin-top:14px; font-size:13px;"></div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h2 style="font-family:var(--font-display); font-size:20px;">Auditoría Inmutable WORM</h2>
+            <span id="worm-status-badge" class="badge badge-success">SHA-256 Íntegro</span>
+          </div>
+          <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">Cada reserva, cambio de marca o cierre queda encadenado criptográficamente.</p>
+          <div id="worm-entries" style="font-family:Consolas, monospace; font-size:11px; background:var(--surface-muted); padding:14px; border-radius:10px; max-height:280px; overflow-y:auto;"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox para ver el diseño o referencia enviado por la clienta en tamaño grande -->
+  <div id="design-lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" style="max-width:640px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 id="lightbox-title" style="font-family:var(--font-display); font-size:19px;">Diseño de la Clienta</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-close-lightbox">Cerrar</button>
+      </div>
+      <img id="lightbox-img" src="" alt="Vista ampliada" style="width:100%; border-radius:12px; border:1px solid var(--border);">
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/admin.js?v=20261202v2"></script>
+</body>
+</html>

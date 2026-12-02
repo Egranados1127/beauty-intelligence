@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "law_reference": "Ley 2300 de 2023 (Colombia) + RNE CRC",
+  "veto_ref": "VETO-07",
+  "timezone": "America/Bogota",
+  "commercial_windows_local": {
+    "monday_to_friday": { "start": "07:00", "end": "19:00" },
+    "saturday": { "start": "08:00", "end": "15:00" },
+    "sunday": { "allowed": false },
+    "colombian_public_holidays": { "allowed": false, "calendar_service": "ColombiaCalendarService" }
+  },
+  "opt_out_rules": {
+    "stop_keywords": ["STOP", "PARAR", "NO MAS", "CANCELAR PUBLICIDAD", "BAJA"],
+    "max_suppression_latency_seconds": 1
+  },
+  "marketing_bulk_campaigns": {
+    "enabled_in_mvp": false,
+    "requires_crc_rne_connector_verified": true,
+    "block_reason": "DEC-SEG-06 / VETO-07: Prohibido envio promocional masivo sin cruce oficial RNE (CRC)"
+  },
+  "utility_templates": {
+    "forbid_promotional_copy": true,
+    "allowed_categories": ["APPOINTMENT_CONFIRMATION", "REMINDER_24H", "REMINDER_2H", "WAITLIST_SLOT", "PAYMENT_RECEIPT"]
+  }
+}

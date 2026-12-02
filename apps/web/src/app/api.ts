@@ -1,0 +1,183 @@
+import type {
+  AppointmentMessage,
+  AppointmentRecord,
+  ArcoItem,
+  AvailabilityResponse,
+  BootstrapPayload,
+  ClientProfile,
+} from './types';
+
+async function apiJson<T>(url: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers['X-Client-Token'] = token;
+  }
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data.detail || data.title || 'Error procesando la solicitud.';
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export function fetchBootstrap(slug: string): Promise<BootstrapPayload> {
+  return apiJson<BootstrapPayload>(`/api/v1/public/tenants/${encodeURIComponent(slug)}/bootstrap`);
+}
+
+export function fetchAvailability(
+  slug: string,
+  payload: {
+    date: string;
+    service_ids: string[];
+    professional_id?: string;
+    extra_minutes?: number;
+    extra_price_cop?: number;
+  }
+): Promise<AvailabilityResponse> {
+  return apiJson<AvailabilityResponse>(`/api/v1/public/tenants/${encodeURIComponent(slug)}/availability`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function registerClient(
+  slug: string,
+  payload: {
+    full_name: string;
+    phone_e164: string;
+    email?: string;
+    client_pin: string;
+    accept_ley1581: boolean;
+    marketing_opt_in: boolean;
+    style_preferences?: string;
+  }
+): Promise<{ client_session_token: string; client: ClientProfile }> {
+  return apiJson(`/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/register`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function loginClient(
+  slug: string,
+  payload: { phone_e164: string; client_pin?: string; appointment_code?: string }
+): Promise<{ client_session_token: string; client: ClientProfile }> {
+  return apiJson(`/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/session`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchClientProfile(
+  slug: string,
+  token: string
+): Promise<{ client: ClientProfile; arco_requests: ArcoItem[] }> {
+  return apiJson(`/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me`, {}, token);
+}
+
+export function fetchClientAppointments(
+  slug: string,
+  token: string
+): Promise<{ appointments: AppointmentRecord[] }> {
+  return apiJson(`/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/appointments`, {}, token);
+}
+
+export function createAppointment(
+  slug: string,
+  token: string | null,
+  payload: Record<string, unknown>
+): Promise<AppointmentRecord> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/appointments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function decideDesignAdjustment(
+  slug: string,
+  token: string,
+  appointmentId: string,
+  decision: 'APPROVE_ADJUSTMENT' | 'REJECT_AND_CANCEL',
+  comment = ''
+): Promise<AppointmentRecord> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/appointments/${encodeURIComponent(appointmentId)}/design-decision`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ decision, comment }),
+    },
+    token
+  );
+}
+
+export function rescheduleAppointment(
+  slug: string,
+  token: string,
+  appointmentId: string,
+  payload: { date: string; start_time: string; professional_id?: string }
+): Promise<AppointmentRecord> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/appointments/${encodeURIComponent(appointmentId)}/reschedule`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function postClientMessage(
+  slug: string,
+  token: string,
+  appointmentId: string,
+  body: string
+): Promise<AppointmentMessage> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/appointments/${encodeURIComponent(appointmentId)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+    token
+  );
+}
+
+export function fileClientArco(
+  slug: string,
+  token: string,
+  request_type: 'ACCESO_CONSULTA' | 'RECTIFICACION' | 'SUPRESION' | 'REVOCATORIA_CONSENTIMIENTO',
+  reason: string
+): Promise<ArcoItem> {
+  return apiJson(
+    `/api/v1/public/tenants/${encodeURIComponent(slug)}/clients/me/arco`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ request_type, reason }),
+    },
+    token
+  );
+}
+
+export function analyzeTryOnPhoto(
+  slug: string,
+  payload: {
+    vertical_code: string;
+    image_base64: string;
+    consent_biometric: boolean;
+    consent_ephemeral: boolean;
+    consent_zdr: boolean;
+  }
+): Promise<any> {
+  return apiJson(`/api/v1/public/tenants/${encodeURIComponent(slug)}/tryon-analyze`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
