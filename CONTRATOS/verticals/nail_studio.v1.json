@@ -42,6 +42,7 @@
     "additionalProperties": false,
     "required": ["nail_shape", "nail_length", "polish_system"],
     "properties": {
+      "nail_zone": { "type": "string", "enum": ["MANOS", "PIES"] },
       "nail_shape": { "type": "string", "enum": ["ALMENDRA", "CUADRADA", "COFFIN", "STILETTO", "NATURAL"] },
       "nail_length": { "type": "string", "enum": ["CORTO", "MEDIO", "LARGO", "XL"] },
       "polish_system": { "type": "string", "enum": ["TRADICIONAL", "SEMIPERMANENTE", "ACRILICO", "POLYGEL", "PRESS_ON"] },

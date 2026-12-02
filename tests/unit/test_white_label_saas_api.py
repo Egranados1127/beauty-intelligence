@@ -48,10 +48,24 @@ def _make_sample_jpeg_data_url() -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _superadmin_headers(client: TestClient) -> dict[str, str]:
+    auth = client.post("/api/v1/superadmin/auth", json={"pin": "ADAMO-2026"})
+    assert auth.status_code == 200
+    return {"X-Superadmin-Token": auth.json()["superadmin_token"]}
+
+
+def _owner_headers(client: TestClient, slug: str, pin: str = "1234") -> dict[str, str]:
+    auth = client.post(f"/api/v1/admin/tenants/{slug}/verify-pin", json={"pin": pin})
+    assert auth.status_code == 200
+    return {"X-Admin-Token": auth.json()["admin_token"]}
+
+
 def test_multi_tenant_creation_brand_customization_and_pwa_manifest(isolated_client: TestClient):
-    # 1. Crear un salón completamente nuevo y personalizable
+    sup_hdr = _superadmin_headers(isolated_client)
+    # 1. Crear un salón completamente nuevo y personalizable (solo Superadmin Adamo)
     resp_create = isolated_client.post(
         "/api/v1/tenants",
+        headers=sup_hdr,
         json={
             "brand_name": "Yuliana Studio Caldas",
             "owner_name": "Deicy Yuliana",
@@ -65,11 +79,13 @@ def test_multi_tenant_creation_brand_customization_and_pwa_manifest(isolated_cli
     created = resp_create.json()
     slug = created["slug"]
     assert slug == "yuliana-studio-caldas"
+    own_hdr = _owner_headers(isolated_client, slug)
 
-    # 2. Subir logo propio y actualizar eslogan + colores
+    # 2. Subir logo propio y actualizar eslogan + colores como Dueño
     fake_logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
     resp_brand = isolated_client.put(
         f"/api/v1/admin/tenants/{slug}/brand",
+        headers=own_hdr,
         json={
             "brand_name": "Deicy Yuliana Atelier",
             "slogan": "Uñas y cejas hechas con amor en Caldas",
@@ -145,12 +161,16 @@ def test_real_availability_booking_conflict_and_admin_sync(isolated_client: Test
     )
     assert dup_resp.status_code == 409
 
-    # 4. La cita aparece inmediatamente en el Panel Admin y soporta +15 min y completar
-    dash = isolated_client.get(f"/api/v1/admin/tenants/{slug}/dashboard").json()
+    # 4. La cita aparece inmediatamente en el Panel Admin del dueño y soporta +15 min y completar
+    own_hdr = _owner_headers(isolated_client, slug)
+    dash = isolated_client.get(f"/api/v1/admin/tenants/{slug}/dashboard", headers=own_hdr).json()
+    assert dash["role_scope"] == "OWNER"
+    assert dash["all_tenants"] == []
     assert any(a["id"] == apt["id"] for a in dash["appointments"])
 
     ext_resp = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/appointments/{apt['id']}/action",
+        headers=own_hdr,
         json={"action": "extend_15m"},
     )
     assert ext_resp.status_code == 200
@@ -158,6 +178,7 @@ def test_real_availability_booking_conflict_and_admin_sync(isolated_client: Test
 
     comp_resp = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/appointments/{apt['id']}/action",
+        headers=own_hdr,
         json={"action": "complete"},
     )
     assert comp_resp.status_code == 200
@@ -202,10 +223,12 @@ def test_tryon_photo_privacy_consent_and_colorimetry(isolated_client: TestClient
 
 def test_admin_service_creation_enforces_dlp_and_biosafety(isolated_client: TestClient):
     slug = "deicy-yuliana"
+    own_hdr = _owner_headers(isolated_client, slug)
 
     # VETO-06: Intento de crear servicio invasivo (botox) en SKIN_STUDIO -> HTTP 422
     dlp_resp = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/services",
+        headers=own_hdr,
         json={
             "vertical_code": "SKIN_STUDIO",
             "name": "Aplicación de Botox Facial",
@@ -220,6 +243,7 @@ def test_admin_service_creation_enforces_dlp_and_biosafety(isolated_client: Test
     # OPS-MVP-07: Intento de crear servicio de uñas con buffer de bioseguridad 0 min -> HTTP 422
     bio_resp = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/services",
+        headers=own_hdr,
         json={
             "vertical_code": "NAIL_STUDIO",
             "name": "Esmaltado Express",
@@ -292,12 +316,14 @@ def test_studio_catalog_and_design_brief_tech_validation(isolated_client: TestCl
     assert apt["design_brief"]["name"] == "Baby Boomer · Vino Borgoña"
 
     # El Panel Admin refleja 1 diseño pendiente de validación
-    dash = isolated_client.get(f"/api/v1/admin/tenants/{slug}/dashboard").json()
+    own_hdr = _owner_headers(isolated_client, slug)
+    dash = isolated_client.get(f"/api/v1/admin/tenants/{slug}/dashboard", headers=own_hdr).json()
     assert dash["metrics"]["pending_validations_count"] == 1
 
     # Deicy aprueba y suma +15 min en un solo toque
     act = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/appointments/{apt['id']}/action",
+        headers=own_hdr,
         json={"action": "approve_and_extend_15m"},
     )
     assert act.status_code == 200
@@ -374,8 +400,10 @@ def test_client_registration_in_app_lifecycle_and_isolation(isolated_client: Tes
     apt = apt_resp.json()
 
     # 4. Admin propone ajuste (+15 min, +$10.000) -> PENDING_CLIENT_APPROVAL
+    own_hdr = _owner_headers(isolated_client, slug)
     prop_resp = isolated_client.post(
         f"/api/v1/admin/tenants/{slug}/appointments/{apt['id']}/action",
+        headers=own_hdr,
         json={
             "action": "propose_adjustment",
             "extra_minutes": 15,
@@ -602,4 +630,73 @@ def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient, 
                 "_mock_cloud_renderer": lambda *_: photo_b64,
             },
         )
+
+
+def test_v32_three_role_separation_studio_backdrop_and_pedicure(isolated_client: TestClient):
+    import base64
+    import io
+    from PIL import Image
+
+    # 1. Roles anónimos o sin clave bloqueados en /tenants y /admin (HTTP 401)
+    assert isolated_client.get("/api/v1/tenants").status_code == 401
+    assert isolated_client.post("/api/v1/tenants", json={"brand_name": "Hack Salon"}).status_code == 401
+    assert isolated_client.get("/api/v1/admin/tenants/deicy-yuliana/dashboard").status_code == 401
+
+    # 2. Superadmin Adamo puede listar, crear salones y auditar todo
+    sup_hdr = _superadmin_headers(isolated_client)
+    create_b = isolated_client.post(
+        "/api/v1/tenants",
+        headers=sup_hdr,
+        json={"brand_name": "Salón Vecino B", "admin_pin": "9876"},
+    )
+    assert create_b.status_code == 201
+    slug_b = create_b.json()["slug"]
+
+    list_all = isolated_client.get("/api/v1/tenants", headers=sup_hdr)
+    assert list_all.status_code == 200
+    assert len(list_all.json()["tenants"]) >= 2
+
+    sup_dash = isolated_client.get(f"/api/v1/admin/tenants/{slug_b}/dashboard", headers=sup_hdr)
+    assert sup_dash.status_code == 200
+    assert sup_dash.json()["role_scope"] == "SUPERADMIN"
+    assert len(sup_dash.json()["all_tenants"]) >= 2
+
+    # 3. Dueño del Salón B solo ve SU local y NO puede saltar a deicy-yuliana (HTTP 404 PEP) ni listar /tenants (401)
+    own_b = _owner_headers(isolated_client, slug_b, pin="9876")
+    own_dash = isolated_client.get(f"/api/v1/admin/tenants/{slug_b}/dashboard", headers=own_b)
+    assert own_dash.status_code == 200
+    assert own_dash.json()["role_scope"] == "OWNER"
+    assert own_dash.json()["all_tenants"] == []
+
+    assert isolated_client.get("/api/v1/tenants", headers=own_b).status_code == 401
+    assert isolated_client.get("/api/v1/admin/tenants/deicy-yuliana/dashboard", headers=own_b).status_code == 404
+
+    # 4. Aislamiento Fondo Blanco Estudio (#FAFAFA) sobre imagen con EXIF
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 120), (140, 100, 80)).save(buf, format="JPEG")
+    photo_b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    iso = isolated_client.post(
+        "/api/v1/public/designs/isolate-studio-backdrop",
+        json={"image_base64": photo_b64, "zone_hint": "hand"},
+    )
+    assert iso.status_code == 200
+    assert iso.json()["backdrop_hex"] == "#FAFAFA"
+    assert iso.json()["clean_data_url"].startswith("data:image/jpeg;base64,")
+
+    # 5. Catálogo Pies (Pedicure) con 12+ estilos propios y /tryon-hd con zone=PIES
+    pies_srch = isolated_client.get("/api/v1/public/designs/search?vertical=NAIL_STUDIO&zone=PIES")
+    assert pies_srch.status_code == 200
+    assert pies_srch.json()["vertical_code"] == "NAIL_STUDIO_PIES"
+    assert len(pies_srch.json()["curated"]) >= 12
+
+    pies_hd = isolated_client.post(
+        "/api/v1/public/tenants/deicy-yuliana/tryon-hd",
+        json={
+            "vertical_code": "NAIL_STUDIO",
+            "photo_base64": photo_b64,
+            "design_spec": {"zone": "PIES", "design_name": "Francés Pies", "design_code": "FRANCES_CLASICO", "target_hex": "#F5DCE0"},
+            "consent": {"consent_biometric": True, "consent_ephemeral": True, "consent_zdr": True},
+        },
+    )
+    assert pies_hd.status_code == 200
 

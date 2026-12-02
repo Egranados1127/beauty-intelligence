@@ -1150,7 +1150,7 @@ class MultiTenantStudioStore:
             "alternatives": enriched,
         }
 
-    def get_admin_dashboard(self, slug: str) -> Dict[str, Any]:
+    def get_admin_dashboard(self, slug: str, include_all_tenants: bool = False) -> Dict[str, Any]:
         tenant = self.get_tenant_or_404(slug)
         appointments = sorted(tenant["appointments"], key=lambda a: (a["date"], a["start_time"]))
         today_str = _today_bogota().isoformat()
@@ -1189,7 +1189,8 @@ class MultiTenantStudioStore:
 
         return {
             "tenant": self._public_tenant_view(tenant),
-            "all_tenants": self.list_tenants_summary(),
+            "role_scope": "SUPERADMIN" if include_all_tenants else "OWNER",
+            "all_tenants": self.list_tenants_summary() if include_all_tenants else [],
             "today": today_str,
             "share_info": {
                 "path": f"/s/{tenant['slug']}",
@@ -1424,7 +1425,63 @@ class MultiTenantStudioStore:
 
     def verify_admin_pin(self, slug: str, pin: str) -> bool:
         tenant = self.get_tenant_or_404(slug)
-        return pin.strip() == str(tenant.get("admin_pin", "1234"))
+        return hmac.compare_digest(pin.strip(), str(tenant.get("admin_pin", "1234")))
+
+    def _auth_hmac_secret(self) -> bytes:
+        return os.environ.get("BEAUTY_AUTH_SECRET", "bi-pilot-local-hmac-secret-v32").encode("utf-8")
+
+    def _sign_role_token(self, role: str, scope_slug: str) -> str:
+        ts = int(datetime.now(timezone.utc).timestamp())
+        payload = f"{role}|{scope_slug}|{ts}"
+        sig = hmac.new(self._auth_hmac_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        return base64.urlsafe_b64encode(f"{payload}|{sig}".encode("utf-8")).decode("ascii")
+
+    def _parse_role_token(self, token: Optional[str]) -> Optional[Tuple[str, str]]:
+        if not token:
+            return None
+        try:
+            raw = base64.urlsafe_b64decode(token.strip().encode("ascii")).decode("utf-8")
+            role, scope_slug, ts_str, sig = raw.split("|", 3)
+            payload = f"{role}|{scope_slug}|{ts_str}"
+            expected = hmac.new(self._auth_hmac_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(sig, expected):
+                return None
+            # Token válido 7 días
+            if abs(int(datetime.now(timezone.utc).timestamp()) - int(ts_str)) > 7 * 86400:
+                return None
+            return role, scope_slug
+        except Exception:
+            return None
+
+    def issue_owner_token(self, slug: str, pin: str) -> Optional[str]:
+        if not self.verify_admin_pin(slug, pin):
+            return None
+        return self._sign_role_token("OWNER", slug.strip().lower())
+
+    def issue_superadmin_token(self, key: str) -> Optional[str]:
+        expected = os.environ.get("BEAUTY_SUPERADMIN_PIN", "ADAMO-2026").strip()
+        if not hmac.compare_digest((key or "").strip(), expected):
+            return None
+        return self._sign_role_token("SUPERADMIN", "*")
+
+    def resolve_admin_role(
+        self,
+        target_slug: Optional[str],
+        admin_token: Optional[str] = None,
+        superadmin_token: Optional[str] = None,
+    ) -> Optional[str]:
+        sup = self._parse_role_token(superadmin_token)
+        if sup and sup[0] == "SUPERADMIN":
+            return "SUPERADMIN"
+        adm = self._parse_role_token(admin_token)
+        if adm and adm[0] == "SUPERADMIN":
+            return "SUPERADMIN"
+        if target_slug is not None and adm and adm[0] == "OWNER":
+            norm_target = target_slug.strip().lower()
+            if adm[1] != norm_target:
+                raise CrossTenantAccessError(resource_type="Panel Administración", resource_id=target_slug)
+            return "OWNER"
+        return None
 
     # =========================================================================
     # PORTAL DE CLIENTAS IN-APP (REGISTRO PREVIO, SESIÓN, MIS CITAS Y CHAT)

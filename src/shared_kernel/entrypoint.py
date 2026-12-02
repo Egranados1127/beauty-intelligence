@@ -180,7 +180,13 @@ def _render_spa_html_for_slug(slug: str, route_mode: str = "client") -> HTMLResp
 
 @app.get("/", response_class=HTMLResponse, tags=["Experiencia Web"])
 async def serve_entry_portal():
-    """Portal inicial moderno en React/Tailwind."""
+    """Portal Plataforma Superadmin (Adamo) en React/Tailwind."""
+    return _render_spa_html_for_slug("default", route_mode="portal")
+
+
+@app.get("/superadmin", response_class=HTMLResponse, tags=["Administración"])
+async def serve_superadmin_portal():
+    """Acceso directo a Consola Superadmin Adamo."""
     return _render_spa_html_for_slug("default", route_mode="portal")
 
 

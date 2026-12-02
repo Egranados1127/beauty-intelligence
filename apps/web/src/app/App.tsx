@@ -35,7 +35,7 @@ function applyThemeTokens(primary: string, accent: string, bg: string) {
 function resolveRouteMode(): { mode: 'portal' | 'admin' | 'client'; slug: string } {
   const pathname = (typeof window !== 'undefined' ? window.location.pathname : '/').replace(/\/+$/, '') || '/';
   const bodySlug = document.body.getAttribute('data-tenant-slug') || 'deicy-yuliana';
-  if (pathname === '/') return { mode: 'portal', slug: bodySlug };
+  if (pathname === '/' || pathname === '/superadmin') return { mode: 'portal', slug: bodySlug };
   if (pathname === '/admin') return { mode: 'admin', slug: bodySlug };
   const adminMatch = pathname.match(/^\/s\/([^/]+)\/admin$/);
   if (adminMatch) return { mode: 'admin', slug: decodeURIComponent(adminMatch[1]) };

@@ -9,6 +9,7 @@ interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   vertical: VerticalCode;
+  zone?: 'MANOS' | 'PIES';
   onApplyDesign: (opts: {
     dataUrl: string;
     textureCanvas?: HTMLCanvasElement | null;
@@ -22,7 +23,7 @@ interface Props {
   onToast: (msg: string) => void;
 }
 
-export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign, onToast }: Props) {
+export function DesignFinderSheet({ open, onOpenChange, vertical, zone = 'MANOS', onApplyDesign, onToast }: Props) {
   const [query, setQuery] = useState('');
   const [activeTag, setActiveTag] = useState('Todos');
   const [urlInput, setUrlInput] = useState('');
@@ -44,7 +45,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
   async function runSearch(q: string) {
     setLoading(true);
     try {
-      const res = await searchDesigns(vertical, q);
+      const res = await searchDesigns(vertical, q, vertical === 'NAIL_STUDIO' ? zone : '');
       setData(res);
     } catch {
       onToast('No pudimos cargar diseños ahora.');
@@ -58,13 +59,13 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
       setActiveTag('Todos');
       runSearch(query);
     }
-  }, [open, vertical]);
+  }, [open, vertical, zone]);
 
   async function handleFeedWithAi() {
     setFeedingAi(true);
     try {
       const theme = query.trim() || (activeTag !== 'Todos' ? activeTag : '');
-      const res = await generateAiDesigns(vertical, theme, 4);
+      const res = await generateAiDesigns(vertical, theme, 4, vertical === 'NAIL_STUDIO' ? zone : '');
       setData((prev) =>
         prev
           ? {

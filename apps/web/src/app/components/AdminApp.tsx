@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   Eye,
+  KeyRound,
+  LogOut,
   MessageSquare,
   Palette,
   Plus,
@@ -24,8 +26,12 @@ import {
   createTenant,
   deleteService,
   fetchAdminDashboard,
+  getOwnerToken,
+  getSuperadminToken,
   sendAdminMessage,
+  setOwnerToken,
   updateBrand,
+  verifyAdminPin,
 } from '../api';
 
 type AdminTab = 'agenda' | 'brand' | 'catalog' | 'finance';
@@ -51,6 +57,10 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
   const [tab, setTab] = useState<AdminTab>('agenda');
   const [dash, setDash] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [needsOwnerPin, setNeedsOwnerPin] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
+  const [pinErr, setPinErr] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
   // Lightbox limpio para diseño enviado por la clienta
@@ -88,10 +98,16 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
   }
 
   async function loadDash(targetSlug = slug) {
+    if (!getSuperadminToken() && !getOwnerToken(targetSlug)) {
+      setNeedsOwnerPin(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await fetchAdminDashboard(targetSlug);
       setDash(data);
+      setNeedsOwnerPin(false);
       const t = data.tenant;
       document.documentElement.style.setProperty('--brand-primary', t.theme.primary_color || '#8B2635');
       document.title = `${t.brand_name} · Panel Administración`;
@@ -107,10 +123,12 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
         accent_color: t.theme.accent_color || '#C8A27A',
         bg_color: t.theme.bg_color || '#FAF7F4',
         active_verticals: t.active_verticals || ['NAIL_STUDIO'],
+        new_pin: '',
       });
       setLogoPreview(t.logo_data_url || '');
     } catch {
-      notify('No pudimos cargar el panel del salón.');
+      setOwnerToken(targetSlug, null);
+      setNeedsOwnerPin(true);
     } finally {
       setLoading(false);
     }
@@ -119,6 +137,64 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
   useEffect(() => {
     loadDash(slug);
   }, [slug]);
+
+  async function handleVerifyOwnerPin(e: React.FormEvent) {
+    e.preventDefault();
+    setPinErr('');
+    setVerifyingPin(true);
+    try {
+      await verifyAdminPin(slug, pinInput.trim());
+      setPinInput('');
+      setNeedsOwnerPin(false);
+      await loadDash(slug);
+    } catch (err: any) {
+      setPinErr(err.message || 'PIN incorrecto.');
+    } finally {
+      setVerifyingPin(false);
+    }
+  }
+
+  if (needsOwnerPin && !dash) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-[#FAF7F4] text-[#1F1A18] flex items-center justify-center p-4">
+        <form onSubmit={handleVerifyOwnerPin} className="editorial-card max-w-sm w-full p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[var(--brand-primary)] text-white flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-display font-bold text-lg text-[#1F1A18] truncate">Acceso Dueño del Salón</h1>
+              <p className="text-xs text-[#78716C] truncate">Local: /{slug}</p>
+            </div>
+          </div>
+
+          <p className="text-xs text-[#57534E]">
+            Ingresa el PIN privado de tu salón para administrar citas, diseños, tu marca y link de WhatsApp.
+          </p>
+
+          <input
+            type="password"
+            inputMode="numeric"
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            placeholder="PIN de tu local (inicial: 1234)"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#FAF7F4] border border-black/[0.08] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
+            autoFocus
+          />
+
+          {pinErr && <div className="text-xs font-semibold text-red-700">{pinErr}</div>}
+
+          <button
+            type="submit"
+            disabled={verifyingPin || pinInput.trim().length < 4}
+            className="w-full min-h-[46px] rounded-2xl bg-[var(--brand-primary)] text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {verifyingPin ? 'Verificando...' : 'Entrar a Mi Salón'}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   if (loading && !dash) {
     return (
@@ -215,6 +291,7 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
           accent_color: brandForm.accent_color,
           bg_color: brandForm.bg_color,
         },
+        ...(brandForm.new_pin && brandForm.new_pin.trim().length >= 4 ? { admin_pin: brandForm.new_pin.trim() } : {}),
       });
       notify('Marca y configuración actualizadas.');
       await loadDash(slug);
@@ -265,10 +342,11 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
 
   const appointments = dash?.appointments || [];
   const metrics = dash?.metrics || {};
+  const isSuperadmin = dash?.role_scope === 'SUPERADMIN';
 
   return (
     <div className="min-h-[100dvh] w-full bg-[#FAF7F4] text-[#1F1A18] overflow-x-clip pb-24">
-      {/* Header Editorial Admin */}
+      {/* Header Editorial Admin (estrictamente aislado: Dueño solo ve su local; Adamo ve plataforma) */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-black/[0.05]">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -280,29 +358,47 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
               )}
             </div>
             <div className="min-w-0">
-              <select
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                className="font-display font-bold text-sm bg-transparent focus:outline-none truncate max-w-[165px]"
-              >
-                {(dash?.all_tenants || []).map((it: any) => (
-                  <option key={it.slug} value={it.slug}>
-                    {it.brand_name}
-                  </option>
-                ))}
-              </select>
-              <div className="text-[10px] text-[#78716C] truncate">Administración · {t?.municipality}</div>
+              {isSuperadmin ? (
+                <select
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  className="font-display font-bold text-sm bg-transparent focus:outline-none truncate max-w-[165px]"
+                >
+                  {(dash?.all_tenants || []).map((it: any) => (
+                    <option key={it.slug} value={it.slug}>
+                      {it.brand_name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="font-display font-bold text-sm text-[#1F1A18] truncate max-w-[175px]">
+                  {t?.brand_name}
+                </div>
+              )}
+              <div className="text-[10px] text-[#78716C] truncate">
+                {isSuperadmin ? `Adamo · Pruebas (${t?.municipality})` : `Dueño del Local · ${t?.municipality}`}
+              </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowNewTenant((v) => !v)}
-              className="min-h-[36px] px-2.5 rounded-xl bg-[#FAF7F4] text-xs font-semibold flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" /> Salón
-            </button>
+            {isSuperadmin && (
+              <>
+                <a
+                  href="/"
+                  className="min-h-[36px] px-2.5 rounded-xl bg-[#1F1A18] text-white text-xs font-semibold flex items-center gap-1"
+                >
+                  Plataforma
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowNewTenant((v) => !v)}
+                  className="min-h-[36px] px-2.5 rounded-xl bg-[#FAF7F4] text-xs font-semibold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Salón
+                </button>
+              </>
+            )}
             <a
               href={`/s/${encodeURIComponent(slug)}`}
               target="_blank"
@@ -311,12 +407,26 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
             >
               <Eye className="w-3.5 h-3.5" /> Ver App
             </a>
+            {!isSuperadmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOwnerToken(slug, null);
+                  setDash(null);
+                  setNeedsOwnerPin(true);
+                }}
+                className="min-h-[36px] px-2.5 rounded-xl bg-[#FAF7F4] text-[#57534E] text-xs font-semibold flex items-center gap-1"
+                title="Cerrar sesión"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto px-4 pt-4 space-y-4">
-        {showNewTenant && (
+        {isSuperadmin && showNewTenant && (
           <form onSubmit={handleCreateTenant} className="editorial-card p-4 space-y-3">
             <div className="flex justify-between items-center">
               <h2 className="font-display font-semibold text-base">Nuevo Salón Independiente</h2>
@@ -621,6 +731,18 @@ export function AdminApp({ initialSlug }: { initialSlug: string }) {
                   );
                 })}
               </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold text-[#78716C] mb-1.5">PIN privado del Dueño (opcional cambiar)</div>
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Nuevo PIN de 4+ dígitos (dejar vacío para mantener)"
+                value={brandForm.new_pin || ''}
+                onChange={(e) => setBrandForm({ ...brandForm, new_pin: e.target.value })}
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#FAF7F4] text-xs"
+              />
             </div>
 
             <button

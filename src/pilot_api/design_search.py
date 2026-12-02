@@ -24,7 +24,7 @@ from uuid import uuid4
 from src.shared_kernel.domain.exceptions import CrossTenantAccessError, ValidationError
 
 try:
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageDraw, ImageFilter, ImageOps
 except ImportError:
     Image = None  # type: ignore
 
@@ -40,6 +40,13 @@ VERTICAL_SEARCH_META: Dict[str, Dict[str, Any]] = {
         "label": "Uñas & Nail Art",
         "quick_tags": ["Todos", "Francés", "Glazed", "Aura", "Vino", "Cat-Eye", "Oro", "Mármol", "Coquette", "Nude", "Chrome"],
         "ai_prompt_base": "close-up luxury nail salon manicure macro photography on real female hand, clean cuticles, editorial natural lighting",
+    },
+    "NAIL_STUDIO_PIES": {
+        "default_query": "pedicure toenails nail polish",
+        "wiki_query": "pedicure toenails",
+        "label": "Pies & Pedicure",
+        "quick_tags": ["Todos", "Francés", "Milky", "Rojo", "Glazed", "Vino", "Nude", "Oro", "Coral"],
+        "ai_prompt_base": "close-up luxury spa pedicure macro photography on clean female toes, spotless cuticles, soft warm studio lighting",
     },
     "BROW_STUDIO": {
         "default_query": "eyebrow shaping makeup brow",
@@ -275,9 +282,46 @@ def _svg_barber_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> st
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
+def _svg_foot_editorial_card(bg_hex: str, accent_hex: str, pattern: str) -> str:
+    """Miniatura editorial detallada de pedicure limpio (dedo mayor + dedos vecinos)."""
+    tip = (
+        f'<path d="M58 64 Q100 72 142 64 L142 40 Q100 32 58 40 Z" fill="{accent_hex}" opacity="0.96"/>'
+        if pattern == "FRENCH"
+        else (
+            f'<circle cx="118" cy="70" r="5" fill="{accent_hex}"/><circle cx="100" cy="64" r="3" fill="{accent_hex}"/>'
+            if pattern == "FOIL"
+            else (
+                f'<rect x="52" y="34" width="96" height="84" fill="{accent_hex}" opacity="0.28"/>'
+                if pattern == "CHROME"
+                else ""
+            )
+        )
+    )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        f'<defs>'
+        f'<linearGradient id="bgF" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FAF7F4"/><stop offset="100%" stop-color="#EFE6DE"/></linearGradient>'
+        f'<linearGradient id="pediBase" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stop-color="{bg_hex}"/><stop offset="100%" stop-color="{accent_hex if pattern == "OMBRE" else bg_hex}"/></linearGradient>'
+        f'<clipPath id="bigToeNail"><rect x="58" y="42" width="84" height="62" rx="22"/></clipPath>'
+        f'</defs>'
+        f'<rect width="200" height="200" fill="url(#bgF)"/>'
+        f'<path d="M40 200 L44 68 C44 22, 156 22, 156 68 L160 200 Z" fill="#E6C2AC"/>'
+        f'<path d="M150 200 L152 104 C152 80, 190 80, 190 104 L192 200 Z" fill="#DFB69E"/>'
+        f'<rect x="160" y="96" width="24" height="22" rx="8" fill="{bg_hex}" opacity="0.95"/>'
+        f'<g clip-path="url(#bigToeNail)">'
+        f'<rect x="56" y="40" width="88" height="66" fill="url(#pediBase)"/>'
+        f'{tip}'
+        f'<path d="M72 90 Q70 64 82 48" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.55"/>'
+        f'</g></svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
 def _svg_swatch_card(vertical: str, bg_hex: str, accent_hex: str, pattern: str) -> str:
     if vertical == "NAIL_STUDIO":
         return _svg_nail_editorial_card(bg_hex, accent_hex, pattern)
+    if vertical == "NAIL_STUDIO_PIES":
+        return _svg_foot_editorial_card(bg_hex, accent_hex, pattern)
     if vertical == "BROW_STUDIO":
         return _svg_brow_editorial_card(bg_hex, accent_hex, pattern)
     if vertical == "LASH_STUDIO":
@@ -325,6 +369,20 @@ CURATED_INSPIRATION: Dict[str, List[Dict[str, Any]]] = {
         {"id": "cur-n22", "title": "Coral Verano Sunset", "hex": "#E65F5C", "accent_hex": "#FCD34D", "design_code": "AURA_OMBRE", "shape": "ALMENDRA", "pattern": "AURA", "tags": ["aura", "coral", "rojo"]},
         {"id": "cur-n23", "title": "Negro Obsidiana Mate + Oro", "hex": "#1C1917", "accent_hex": "#E5C158", "design_code": "DETALLE_ORO", "shape": "COFFIN", "pattern": "FOIL", "tags": ["oro", "negro"]},
         {"id": "cur-n24", "title": "Menta Pistacho Glazed", "hex": "#B8D8BA", "accent_hex": "#FFFFFF", "design_code": "GLAZED_PERLA", "shape": "NATURAL", "pattern": "CHROME", "tags": ["glazed", "menta", "pastel"]},
+    ],
+    "NAIL_STUDIO_PIES": [
+        {"id": "cur-p1", "title": "Francés Blanco Clásico Pies", "hex": "#F5DCE0", "accent_hex": "#FFFFFF", "design_code": "FRANCES_CLASICO", "shape": "CUADRADA", "pattern": "FRENCH", "tags": ["frances", "blanco"]},
+        {"id": "cur-p2", "title": "Milky Cloud Spa Limpio", "hex": "#F7F1EB", "accent_hex": "#FFFFFF", "design_code": "LISO_GLOSS", "shape": "CUADRADA", "pattern": "CHROME", "tags": ["milky", "nude"]},
+        {"id": "cur-p3", "title": "Rojo Carmesí Verano", "hex": "#C81D25", "accent_hex": "#F25C66", "design_code": "LISO_GLOSS", "shape": "CUADRADA", "pattern": "CHROME", "tags": ["rojo", "coral"]},
+        {"id": "cur-p4", "title": "Glazed Perla Pies", "hex": "#F2DDD5", "accent_hex": "#FFFFFF", "design_code": "GLAZED_PERLA", "shape": "NATURAL", "pattern": "CHROME", "tags": ["glazed", "milky"]},
+        {"id": "cur-p5", "title": "Vino Borgoña Spa", "hex": "#6E1423", "accent_hex": "#A63446", "design_code": "LISO_GLOSS", "shape": "CUADRADA", "pattern": "CHROME", "tags": ["vino", "rojo"]},
+        {"id": "cur-p6", "title": "Micro-Francés Dorado Pies", "hex": "#F4E5DF", "accent_hex": "#D4AF37", "design_code": "MICRO_FRANCES", "shape": "CUADRADA", "pattern": "FRENCH", "tags": ["frances", "oro"]},
+        {"id": "cur-p7", "title": "Rosa Porcelana Natural", "hex": "#F2D8DC", "accent_hex": "#FFF5F7", "design_code": "LISO_GLOSS", "shape": "NATURAL", "pattern": "OMBRE", "tags": ["nude", "milky"]},
+        {"id": "cur-p8", "title": "Baby Boomer Pies Suave", "hex": "#E8AFC0", "accent_hex": "#FFF9FA", "design_code": "BABY_BOOMER", "shape": "CUADRADA", "pattern": "OMBRE", "tags": ["milky", "nude"]},
+        {"id": "cur-p9", "title": "Cristales & Oro Dedo Mayor", "hex": "#F4E5DF", "accent_hex": "#E5C158", "design_code": "DETALLE_ORO", "shape": "CUADRADA", "pattern": "FOIL", "tags": ["oro", "nude"]},
+        {"id": "cur-p10", "title": "Coral Verano Sunset Pedi", "hex": "#E65F5C", "accent_hex": "#FCD34D", "design_code": "LISO_GLOSS", "shape": "NATURAL", "pattern": "CHROME", "tags": ["coral", "rojo"]},
+        {"id": "cur-p11", "title": "Chocolate Espresso Elegante", "hex": "#4A2E20", "accent_hex": "#8B5E4B", "design_code": "LISO_GLOSS", "shape": "CUADRADA", "pattern": "CHROME", "tags": ["nude", "vino"]},
+        {"id": "cur-p12", "title": "Francés Negro Minimal Pies", "hex": "#F2D8DC", "accent_hex": "#1C1917", "design_code": "MICRO_FRANCES", "shape": "CUADRADA", "pattern": "FRENCH", "tags": ["frances"]},
     ],
     "BROW_STUDIO": [
         {"id": "cur-b1", "title": "Laminado Pluma Orgánico", "hex": "#5C4233", "accent_hex": "#8B6C58", "design_code": "LAMINADO", "shape": "NATURAL", "pattern": "FEATHER", "tags": ["laminado", "natural", "organica"]},
@@ -522,19 +580,20 @@ def _query_web_sources(openverse_q: str, wiki_q: str) -> List[Dict[str, Any]]:
     return merged
 
 
-def search_designs_for_vertical(vertical_code: str, query: str = "") -> Dict[str, Any]:
-    v_upper = (vertical_code or "NAIL_STUDIO").upper()
-    meta = VERTICAL_SEARCH_META.get(v_upper, VERTICAL_SEARCH_META["NAIL_STUDIO"])
+def search_designs_for_vertical(vertical_code: str, query: str = "", zone: str = "") -> Dict[str, Any]:
+    v_raw = (vertical_code or "NAIL_STUDIO").upper()
+    v_key = "NAIL_STUDIO_PIES" if (v_raw == "NAIL_STUDIO" and zone.upper() == "PIES") or v_raw == "NAIL_STUDIO_PIES" else v_raw
+    meta = VERTICAL_SEARCH_META.get(v_key, VERTICAL_SEARCH_META["NAIL_STUDIO"])
     q_clean = query.strip()
 
     ai_store = _load_ai_designs_store()
-    ai_generated = list(ai_store.get(v_upper, []))
+    ai_generated = list(ai_store.get(v_key, []))
 
     curated = []
-    for item in CURATED_INSPIRATION.get(v_upper, CURATED_INSPIRATION["NAIL_STUDIO"]):
+    for item in CURATED_INSPIRATION.get(v_key, CURATED_INSPIRATION["NAIL_STUDIO"]):
         curated.append({
             **item,
-            "preview_url": _svg_swatch_card(v_upper, item["hex"], item["accent_hex"], item["pattern"]),
+            "preview_url": _svg_swatch_card(v_key, item["hex"], item["accent_hex"], item["pattern"]),
         })
 
     if q_clean and q_clean.lower() != "todos":
@@ -557,7 +616,7 @@ def search_designs_for_vertical(vertical_code: str, query: str = "") -> Dict[str
     web_results = _query_web_sources(ov_q, wm_q)
 
     return {
-        "vertical_code": v_upper,
+        "vertical_code": v_key,
         "vertical_label": meta["label"],
         "query": q_clean,
         "quick_tags": meta["quick_tags"],
@@ -573,9 +632,11 @@ def generate_ai_designs_for_vertical(
     vertical_code: str,
     theme: str = "",
     count: int = 4,
+    zone: str = "",
 ) -> Dict[str, Any]:
     """Alimenta la librería de diseños usando fal-ai/flux/schnell para crear tendencias nuevas en 1 toque."""
-    v_upper = (vertical_code or "NAIL_STUDIO").upper()
+    v_raw = (vertical_code or "NAIL_STUDIO").upper()
+    v_upper = "NAIL_STUDIO_PIES" if (v_raw == "NAIL_STUDIO" and zone.upper() == "PIES") or v_raw == "NAIL_STUDIO_PIES" else v_raw
     meta = VERTICAL_SEARCH_META.get(v_upper, VERTICAL_SEARCH_META["NAIL_STUDIO"])
     theme_clean = (theme or "").strip() or "luxury trendy editorial 2026"
     count = max(1, min(4, int(count)))
@@ -752,4 +813,109 @@ def import_design_image_from_url(raw_url: str) -> Dict[str, Any]:
         "data_url": data_url,
         "palette": palette,
         "primary_hex": palette[0],
+    }
+
+
+def isolate_subject_to_studio_backdrop(image_base64: str, zone_hint: str = "hand") -> Dict[str, Any]:
+    """Aísla el sujeto real (mano, pie o rostro) eliminando EXIF y montándolo sobre fondo blanco estudio #FAFAFA."""
+    from src.ai_engine.privacy.exif_stripper import ImagePrivacySanitizer, ImageRetentionTier
+
+    raw_str = (image_base64 or "").split(",")[-1].strip()
+    if not raw_str:
+        raise ValidationError(detail="Falta imagen para aislar fondo.")
+    try:
+        raw_bytes = base64.b64decode(raw_str, validate=False)
+    except Exception:
+        raise ValidationError(detail="Formato de imagen inválido.")
+    if len(raw_bytes) > 6 * 1024 * 1024:
+        raise ValidationError(detail="Imagen excede el máximo de 6 MB.")
+
+    sanitized = ImagePrivacySanitizer.ingest_and_sanitize(
+        raw_bytes=raw_bytes,
+        retention_tier=ImageRetentionTier.TRYON_EPHEMERAL,
+    )
+    clean_bytes = sanitized.clean_bytes
+    fal_key = os.environ.get("FAL_KEY", "").strip()
+
+    if fal_key and Image is not None:
+        try:
+            in_uri = "data:image/jpeg;base64," + base64.b64encode(clean_bytes).decode("ascii")
+            model_variant = "Portrait" if zone_hint == "face" else "General Use (Light)"
+            payload = {
+                "image_url": in_uri,
+                "model": model_variant,
+                "operating_resolution": "1024x1024",
+                "output_format": "png",
+                "refine_foreground": True,
+            }
+            req = urllib.request.Request(
+                "https://fal.run/fal-ai/birefnet/v2",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Key {fal_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=22.0) as resp:
+                res_data = json.loads(resp.read().decode("utf-8"))
+            out_url = str((res_data.get("image") or {}).get("url") or "").strip()
+            if out_url:
+                if out_url.startswith("data:image/"):
+                    cut_bytes = base64.b64decode(out_url.split(",")[-1])
+                else:
+                    dl_req = urllib.request.Request(out_url, headers={"User-Agent": "BeautyIntelligence/3.2"})
+                    with urllib.request.urlopen(dl_req, timeout=15.0) as r:
+                        cut_bytes = r.read(6 * 1024 * 1024)
+
+                with Image.open(io.BytesIO(cut_bytes)) as cut_im:
+                    rgba = cut_im.convert("RGBA")
+                    bbox = rgba.getbbox()
+                    if bbox:
+                        x0, y0, x1, y1 = bbox
+                        bw = max(1, x1 - x0)
+                        bh = max(1, y1 - y0)
+                        pad_x = int(bw * 0.14)
+                        pad_y = int(bh * 0.14)
+                        rgba = rgba.crop((
+                            max(0, x0 - pad_x),
+                            max(0, y0 - pad_y),
+                            min(rgba.width, x1 + pad_x),
+                            min(rgba.height, y1 + pad_y),
+                        ))
+                    bg = Image.new("RGB", rgba.size, (250, 250, 250))
+                    bg.paste(rgba, mask=rgba.split()[3])
+                    buf = io.BytesIO()
+                    bg.save(buf, format="JPEG", quality=92)
+                    return {
+                        "isolated": True,
+                        "provider": "fal-birefnet-v2",
+                        "backdrop_hex": "#FAFAFA",
+                        "clean_data_url": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
+                    }
+        except Exception:
+            pass
+
+    # Fallback local determinístico: recorte limpio + viñeta editorial suave hacia #FAFAFA en bordes
+    if Image is not None:
+        with Image.open(io.BytesIO(clean_bytes)) as im:
+            rgb = im.convert("RGB")
+            w, h = rgb.size
+            bg = Image.new("RGB", (w, h), (250, 250, 250))
+            mask = Image.new("L", (w, h), 0)
+            draw = ImageDraw.Draw(mask)
+            pad_x = max(8, int(w * 0.08))
+            pad_y = max(8, int(h * 0.08))
+            draw.ellipse((pad_x, pad_y, w - pad_x, h - pad_y), fill=255)
+            mask = mask.filter(ImageFilter.GaussianBlur(radius=max(10, min(w, h) // 16)))
+            out_im = Image.composite(rgb, bg, mask)
+            buf = io.BytesIO()
+            out_im.save(buf, format="JPEG", quality=90)
+            clean_bytes = buf.getvalue()
+
+    return {
+        "isolated": False,
+        "provider": "studio-feather-fallback",
+        "backdrop_hex": "#FAFAFA",
+        "clean_data_url": "data:image/jpeg;base64," + base64.b64encode(clean_bytes).decode("ascii"),
     }

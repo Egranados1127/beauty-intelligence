@@ -4,7 +4,7 @@ import type { AllDesignParams } from './visionEngine';
 interface BriefInput {
   activeVertical: string;
   catalog: any;
-  nail: { shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
+  nail: { zone?: 'MANOS' | 'PIES'; shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
   brow: { arch: string; technique: string; pigmentId: string; showGoldenRatio: boolean };
   lash: { curl: string; effect: string; length: string; toneId: string; careAck: boolean };
   hair: { technique: string; length?: string; familyId: string; colorId: string; currentLevel: number };
@@ -44,10 +44,14 @@ export function computeDesignAndVisualParams(input: BriefInput): {
   let hairToneName = 'Miel Dorado';
 
   if (activeVertical === 'NAIL_STUDIO' && cat) {
-    const sh = cat.shapes?.find((x: any) => x.code === input.nail.shape) || cat.shapes?.[0];
-    const ln = cat.lengths?.find((x: any) => x.code === input.nail.length) || cat.lengths?.[0];
+    const isFoot = input.nail.zone === 'PIES';
+    const shapePool = isFoot && cat.foot_shapes ? cat.foot_shapes : cat.shapes;
+    const lenPool = isFoot && cat.foot_lengths ? cat.foot_lengths : cat.lengths;
+    const desPool = isFoot && cat.foot_designs ? cat.foot_designs : cat.designs;
+    const sh = shapePool?.find((x: any) => x.code === input.nail.shape) || shapePool?.[0];
+    const ln = lenPool?.find((x: any) => x.code === input.nail.length) || lenPool?.[0];
     const sys = cat.systems?.find((x: any) => x.code === input.nail.system) || cat.systems?.[0];
-    const des = cat.designs?.find((x: any) => x.code === input.nail.design) || cat.designs?.[0];
+    const des = desPool?.find((x: any) => x.code === input.nail.design) || desPool?.[0];
     const allColors = (cat.color_families || []).flatMap((f: any) => f.colors || []);
     const col = allColors.find((c: any) => c.id === input.nail.colorId) || allColors[0] || { hex: '#8B2635', name: 'Vino' };
 
@@ -58,9 +62,11 @@ export function computeDesignAndVisualParams(input: BriefInput): {
     nailAccentHex = input.accentColorHex || col.accent_hex || '#FFFFFF';
     hex = nailColorHex;
     selectedColorName = input.inspirationTitle || (input.customColorHex ? 'Tono de referencia' : col.name);
+    const zoneTag = isFoot ? 'Pies (Pedicure)' : 'Manos (Manicure)';
     name = input.inspirationTitle ? `${input.inspirationTitle}` : `${des?.label || 'Clásico'} · ${selectedColorName}`;
-    chips = [sh?.label, ln?.label, sys?.label, des?.label, col.name].filter(Boolean);
+    chips = [zoneTag, sh?.label, ln?.label, des?.label, col.name].filter(Boolean);
     morphology = {
+      nail_zone: isFoot ? 'PIES' : 'MANOS',
       nail_shape: sh?.code,
       nail_length: ln?.code,
       polish_system: sys?.code,

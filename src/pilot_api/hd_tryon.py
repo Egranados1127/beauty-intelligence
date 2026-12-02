@@ -198,24 +198,33 @@ def _build_beauty_edit_prompt(
     detail_clause = f" Design details to render: {ref_description}." if ref_description else ""
 
     if vertical_code == "NAIL_STUDIO":
+        nail_zone = str(design_spec.get("zone") or "MANOS").upper()
         art_hint = _NAIL_DESIGN_INSTRUCTIONS.get(design_code, f"artisan manicure style '{design_name}'")
-        base = (
-            f"Edit ONLY the fingernails in the provided hand photo. "
-            f"STRICTLY PRESERVE 100% of the original photo's exact camera framing, zoom level, background objects, skin tone, knuckles, creases, and lighting unchanged — do NOT zoom in, do NOT replace the hand or pose. "
-            f"Apply {art_hint} (design '{design_name}'), exact nail shape '{shape}', exact nail length '{length}', primary color {target_hex}, secondary accent color {accent_hex}, finish '{finish}', "
-            f"with seamless clean cuticles and natural gel reflections.{detail_clause}"
-        )
+        if nail_zone == "PIES":
+            base = (
+                f"Edit ONLY the toenails in the provided foot photo. "
+                f"STRICTLY PRESERVE 100% of the toes anatomy, skin tone, framing, lighting, and a clean pure studio white seamless background (#FAFAFA). "
+                f"Apply salon pedicure '{design_name}' ({art_hint}), exact toenail shape '{shape}', exact length '{length}', primary color {target_hex}, secondary accent color {accent_hex}, finish '{finish}', "
+                f"with spotless clean cuticles and natural gel polish reflections.{detail_clause}"
+            )
+        else:
+            base = (
+                f"Edit ONLY the fingernails in the provided hand photo. "
+                f"STRICTLY PRESERVE 100% of the original photo's exact camera framing, zoom level, skin tone, knuckles, creases, and clean studio white background — do NOT zoom in, do NOT replace the hand or pose. "
+                f"Apply {art_hint} (design '{design_name}'), exact nail shape '{shape}', exact nail length '{length}', primary color {target_hex}, secondary accent color {accent_hex}, finish '{finish}', "
+                f"with seamless clean cuticles and natural gel reflections.{detail_clause}"
+            )
     elif vertical_code == "BROW_STUDIO":
         base = (
             f"Edit ONLY the eyebrows in the provided portrait photo. "
-            f"STRICTLY PRESERVE 100% of the face, eyes, iris color, eyelashes, skin pores, forehead hair, expression, camera framing and background unchanged. "
+            f"STRICTLY PRESERVE 100% of the face, eyes, iris color, eyelashes, skin pores, forehead hair, expression, camera framing and clean studio white background unchanged. "
             f"Apply brow design '{design_name}', technique '{technique or 'HENNA'}' (feathered brushed-up hairs if LAMINADO/HIBRIDO, soft powder gradient if HENNA, crisp clean sculpted line if HILO/CERA), "
             f"exact arch shape '{shape}', pigment color {target_hex} with realistic individual micro brow hairs.{detail_clause}"
         )
     elif vertical_code == "LASH_STUDIO":
         base = (
             f"Edit ONLY the eyelashes around the eyes in the provided portrait photo. "
-            f"STRICTLY PRESERVE 100% of the face, iris color, sclera, eyebrows, nose, skin texture, expression, framing and background unchanged. "
+            f"STRICTLY PRESERVE 100% of the face, iris color, sclera, eyebrows, nose, skin texture, expression, framing and clean studio white background unchanged. "
             f"Apply eyelash design '{design_name}', lash effect '{effect}' (LIFTING curled natural lift, CLASICA 1:1 clean separated strands, HIBRIDA textured wet wispy spikes, VOLUMEN_RUSO soft fluffy fan density, or CAT_EYE elongated foxy outer corner), "
             f"exact curl '{curl}', length '{length} mm', in realistic pigment tone {target_hex}.{detail_clause}"
         )
@@ -227,13 +236,13 @@ def _build_beauty_edit_prompt(
         )
         base = (
             f"Edit ONLY the scalp haircut (and facial hair if specified) in the provided portrait photo. "
-            f"STRICTLY PRESERVE 100% of the person's face, eyes, nose, skin pores, ears, expression, clothing, camera framing and background unchanged. "
+            f"STRICTLY PRESERVE 100% of the person's face, eyes, nose, skin pores, ears, expression, clothing, camera framing and clean studio white background unchanged. "
             f"Apply modern barbershop style '{design_name}', cut geometry '{cut_style}' (crisp seamless fade transitions at temples/neck, clean textured top length '{length}'), hair color tone {target_hex}.{beard_clause}{detail_clause}"
         )
     else:
         base = (
             f"Edit ONLY the hair strands in the provided portrait photo. "
-            f"STRICTLY PRESERVE 100% of the face, skin, eyes, clothing, framing and background unchanged. "
+            f"STRICTLY PRESERVE 100% of the face, skin, eyes, clothing, framing and clean studio white background unchanged. "
             f"Apply hair style '{design_name}', coloring technique '{technique or 'BALAYAGE'}', hair length/style '{length}', main tone {target_hex} and highlight tone {accent_hex} with realistic silk gloss.{detail_clause}"
         )
     if has_ref and not ref_description:

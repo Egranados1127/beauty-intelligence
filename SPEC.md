@@ -2,7 +2,7 @@
 
 **Proyecto:** BEAUTY INTELLIGENCE — Ecosistema SaaS Multiempresa, Multisucursal y Multivertical de Belleza  
 **Nivel de Rigor:** `N3: Producción Crítica` (Dinero, pagos, datos personales/biométricos Colombia, alta concurrencia)  
-**Versión de la Spec:** `3.1.0`  
+**Versión de la Spec:** `3.2.0`  
 **Fecha:** `2026-12-02`  
 **Arquitecto SDD Responsable:** `Director_Arquitecto_Especificaciones` (Consolidado tras aprobación ejecutiva del Documento Maestro v2.0)  
 **Mercado Inicial:** Colombia (`COP`, `America/Bogota`, `TRM Ref. $3.498,46 COP/USD`)  
@@ -143,6 +143,11 @@ El sistema prohíbe microservicios prematuros (`ADR-01`) y `JOIN` SQL cruzados e
 * **Cuando** 1) toma o sube su foto (aislamiento `hand` vs `face`), 2) configura libremente su **plantilla/diseño profesional + forma/arco/curvatura/corte + tamaño/largo + color/tono** a costo `\$0` sin consumir IA, y 3) oprime **`Aplicar con IA ✨`** (ya sea usando plantilla curada SVG o foto real de inspiración).
 * **Entonces** el backend `/tryon-hd` soporta referencias SVG sin fallar en `ImagePrivacySanitizer`, inyecta la ficha estructurada (`design_code`, `target_hex`, `accent_hex`, `shape`, `length`, `technique`, `curl`, `cut_style`, `beard_style`) al prompt específico por vertical sobre la foto real preservada, aplica el cupo estricto de **máximo `3` pruebas IA por usuario en ventana móvil de `15` días** (`429` al 4to intento, `0` descuento si falla o no hay clave), y todas las verticales exponen plantillas visuales especializadas (`12+` por vertical) con botón **`Alimentar con IA`**.
 
+### `CU-24`: Aislamiento Estudio Fondo Blanco (`BiRefNet + Smart Crop`), `Uñas Manos / Pies` y Separación Estricta de 3 Roles (`Cliente / Dueño / Superadmin Adamo`)
+* **Dado que** interactúan tres actores completamente separados en la plataforma: **Clienta** (`/s/{slug}`), **Dueño del Local** (`/s/{slug}/admin`) y **Superadmin de Plataforma "Adamo"** (`/` y `/superadmin`), y la clienta captura o sube una foto en `Uñas (Manos o Pies)`, `Cejas`, `Pestañas`, `Cabello` o `Barbería`.
+* **Cuando** 1) la clienta sube o toma foto y se ejecuta `POST /api/v1/public/designs/isolate-studio-backdrop` (`Smart Subject Crop` + `fal-ai/birefnet/v2` ZDR o vignette estudio fallback), 2) selecciona dentro de `Uñas` la sub-sección **`Manos (Manicure)`** o **`Pies (Pedicure)`** con sus propias plantillas y foto aislada, o 3) un actor entra por su portal respectivo.
+* **Entonces** la imagen que ve la clienta y la que recibe el profesional en Agenda muestra **únicamente el sujeto limpio sobre fondo blanco editorial (`#FAFAFA`)** sin objetos laterales; **`Pies`** posee sus propios estilos curados (`12+`), formas/largos y prompt pedicure; la vista **Clienta** (`/s/{slug}`) carece de enlaces o UI de administración; el **Dueño** (`/s/{slug}/admin`) se autentica con su **PIN del salón** (`X-Admin-Token`) y ve exclusivamente su propio local (cero lista `all_tenants`, cero creación de locales); y únicamente **Adamo** (`X-Superadmin-Token`) gestiona todos los locales, crea salones y audita en modo pruebas.
+
 ---
 
 ## 4. Contratos Técnicos, Vetos y Requisitos No Funcionales (RNF)
@@ -194,6 +199,7 @@ Ningún desarrollador inventa nombres de campos, códigos de error ni atributos 
 | **REQ-20** | Router Cloud Multi-Proveedor en `/tryon-hd` (`fal.ai` Nano Banana Pro, `OpenRouter` Gemini Image, `OpenAI` GPT Image y `Gemini` directo), separación estricta de foto mano vs rostro entre verticales y calibración real de quietud/silueta en auto-captura | `CU-21` | `pilot_api` + `experience_web` | `VETO-03/04/05`, `ADR-10` | `TASK-64..67` | `VERIFY-V24-01..04` |
 | **REQ-21** | Estudio **100% AI-First** (`v3.0`): preservación exacta de proporción original + zoom detalle `1x–3x`, cero stickers 2D sobre fotos reales, cámara con enfoque Laplaciano nítido + auto-captura sin silueta rígida, buscador nutrido `24+` estilos + alimentador `POST /designs/generate-ai` (`fal-ai/flux/schnell`), y edición Cloud 2-etapas (`VLM` + `Nano Banana Pro` imagen única con `aspect_ratio` bloqueado) | `CU-22` | `pilot_api` + `experience_web` | `VETO-03/04/05`, `ADR-10` | `TASK-68..72` | `VERIFY-V30-01..05` |
 | **REQ-22** | Flujo Unificado **Foto → Configurar Diseño/Forma/Tamaño/Color → 1 Disparo IA** en 5 verticales (`Uñas`, `Cejas`, `Pestañas`, `Cabello`, `Barbería`), plantillas profesionales con SVGs anatómicos por vertical sin ruptura Pillow, y cupo FinOps **3 pruebas IA / usuario / 15 días** | `CU-23` | `ai_engine` + `pilot_api` + `experience_web` + `CONTRATOS` | `VETO-03/04/05`, `FIN-01`, `ADR-10` | `TASK-73..77` | `VERIFY-V31-01..05` |
+| **REQ-23** | **Fondo Blanco Estudio (`#FAFAFA`) + Smart Crop** (`isolate-studio-backdrop`), sub-secciones **`Uñas: Manos vs Pies`** con plantillas pedicure dedicadas, y **Aislamiento Estricto 3 Roles** (`Cliente /s/{slug}`, `Dueño /s/{slug}/admin` con `X-Admin-Token`, `Adamo /` con `X-Superadmin-Token`) | `CU-24` | `pilot_api` + `experience_web` + `CONTRATOS` | `VETO-01/03/05`, `ADR-10/11` | `TASK-78..83` | `VERIFY-V32-01..06` |
 
 ---
 

@@ -26,15 +26,15 @@ interface AppState {
   appointments: AppointmentRecord[];
 
   // Parámetros por vertical
-  nail: { shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
+  nail: { zone: 'MANOS' | 'PIES'; shape: string; length: string; system: string; design: string; familyId: string; colorId: string };
   brow: { arch: string; technique: string; pigmentId: string; showGoldenRatio: boolean };
   lash: { curl: string; effect: string; length: string; toneId: string; careAck: boolean };
   hair: { technique: string; length: string; familyId: string; colorId: string; currentLevel: number };
   barber: { cutStyle: string; beardStyle: string; beardRitual: boolean; hotTowel: boolean; toneId: string };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
 
-  // Foto propia aislada por grupo anatómico (hand vs face), landmarks y diseño
-  photosByGroup: Partial<Record<'hand' | 'face', { canvas: HTMLCanvasElement; dataUrl: string }>>;
+  // Foto propia aislada por grupo anatómico (hand vs foot vs face), landmarks y diseño
+  photosByGroup: Partial<Record<'hand' | 'foot' | 'face', { canvas: HTMLCanvasElement; dataUrl: string }>>;
   userPhotoCanvas: HTMLCanvasElement | null;
   userPhotoDataUrl: string | null;
   inspirationDataUrl: string | null;
@@ -123,6 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   appointments: [],
 
   nail: {
+    zone: 'MANOS',
     shape: 'NATURAL',
     length: 'CORTO',
     system: 'SEMIPERMANENTE',
@@ -199,9 +200,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   setError: (error) => set({ error, loading: false }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setActiveVertical: (v) => {
-    const { bootstrap, photosByGroup } = get();
+    const { bootstrap, photosByGroup, nail } = get();
     const firstSrv = bootstrap?.services.find((s) => s.vertical_code === v);
-    const grp = v === 'NAIL_STUDIO' ? 'hand' : 'face';
+    const grp = v === 'NAIL_STUDIO' ? (nail.zone === 'PIES' ? 'foot' : 'hand') : 'face';
     const grpPhoto = photosByGroup[grp] || null;
     set({
       activeVertical: v,
@@ -231,7 +232,30 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setAppointments: (appointments) => set({ appointments }),
 
-  patchNail: (p) => set((s) => ({ nail: { ...s.nail, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
+  patchNail: (p) =>
+    set((s) => {
+      const nextNail = { ...s.nail, ...p };
+      if (p.zone && p.zone !== s.nail.zone) {
+        const grp = p.zone === 'PIES' ? 'foot' : 'hand';
+        const grpPhoto = s.photosByGroup[grp] || null;
+        return {
+          nail: nextNail,
+          userPhotoCanvas: grpPhoto?.canvas || null,
+          userPhotoDataUrl: grpPhoto?.dataUrl || null,
+          hdRenderedCanvas: null,
+          hdModeLabel: null,
+          inspirationDataUrl: null,
+          inspirationTitle: null,
+          inspirationDesignCode: null,
+          aiStatusText: grpPhoto
+            ? 'Foto lista · Configura diseño y aplica con IA'
+            : p.zone === 'PIES'
+            ? 'Toma foto de tus pies y prueba diseños de pedicure con IA'
+            : 'Toma foto de tu mano y prueba diseños con IA',
+        };
+      }
+      return { nail: nextNail, hdRenderedCanvas: null, hdModeLabel: null };
+    }),
   patchBrow: (p) => set((s) => ({ brow: { ...s.brow, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchLash: (p) => set((s) => ({ lash: { ...s.lash, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
   patchHair: (p) => set((s) => ({ hair: { ...s.hair, ...p }, hdRenderedCanvas: null, hdModeLabel: null })),
@@ -240,7 +264,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) =>
     set((s) => {
-      const grp = s.activeVertical === 'NAIL_STUDIO' ? 'hand' : 'face';
+      const grp = s.activeVertical === 'NAIL_STUDIO' ? (s.nail.zone === 'PIES' ? 'foot' : 'hand') : 'face';
       const nextGroups = { ...s.photosByGroup };
       if (userPhotoCanvas && userPhotoDataUrl) {
         nextGroups[grp] = { canvas: userPhotoCanvas, dataUrl: userPhotoDataUrl };

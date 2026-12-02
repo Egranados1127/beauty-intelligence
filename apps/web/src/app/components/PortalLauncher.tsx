@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, MapPin, Plus, Settings, Sparkles, Store } from 'lucide-react';
-import { createTenant, fetchTenantsList } from '../api';
+import { ArrowRight, KeyRound, LogOut, MapPin, Plus, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import {
+  authenticateSuperadmin,
+  createTenant,
+  fetchTenantsList,
+  getSuperadminToken,
+  setSuperadminToken,
+} from '../api';
 
 export function PortalLauncher() {
+  const [supToken, setSupTokenState] = useState<string | null>(() => getSuperadminToken());
+  const [pinInput, setPinInput] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authenticating, setAuthenticating] = useState(false);
+
   const [tenants, setTenants] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [brandName, setBrandName] = useState('');
   const [ownerName, setOwnerName] = useState('');
@@ -20,6 +31,8 @@ export function PortalLauncher() {
       const res = await fetchTenantsList();
       setTenants(res.tenants || []);
     } catch {
+      setSuperadminToken(null);
+      setSupTokenState(null);
       setTenants([]);
     } finally {
       setLoading(false);
@@ -27,9 +40,26 @@ export function PortalLauncher() {
   }
 
   useEffect(() => {
-    document.title = 'Beauty Intelligence · Plataforma Multi-Salón';
-    load();
-  }, []);
+    document.title = 'Beauty Intelligence · Superadmin Plataforma (Adamo)';
+    if (supToken) {
+      load();
+    }
+  }, [supToken]);
+
+  async function handleSuperadminLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthenticating(true);
+    try {
+      const res = await authenticateSuperadmin(pinInput.trim());
+      setSupTokenState(res.superadmin_token);
+      setPinInput('');
+    } catch (err: any) {
+      setAuthError(err.message || 'Clave de Superadmin incorrecta.');
+    } finally {
+      setAuthenticating(false);
+    }
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -52,6 +82,52 @@ export function PortalLauncher() {
     }
   }
 
+  if (!supToken) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-[#FAF7F4] text-[#1F1A18] flex items-center justify-center p-4">
+        <form onSubmit={handleSuperadminLogin} className="editorial-card max-w-md w-full p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#1F1A18] text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-display font-bold text-lg text-[#1F1A18]">Superadmin Plataforma · Adamo</h1>
+              <p className="text-xs text-[#78716C]">Control multi-salón, creación y pruebas globales.</p>
+            </div>
+          </div>
+
+          <p className="text-xs text-[#57534E] leading-relaxed">
+            Por seguridad, este acceso es exclusivo del administrador de plataforma. Cada salón y clienta operan de forma independiente en su propio enlace.
+          </p>
+
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-semibold text-[#57534E] flex items-center gap-1">
+              <KeyRound className="w-3.5 h-3.5" /> Clave de Superadmin
+            </label>
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Ingresa tu clave maestra (ej. ADAMO-2026)"
+              className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#FAF7F4] border border-black/[0.08] text-sm focus:outline-none focus:border-[#1F1A18]"
+              autoFocus
+            />
+          </div>
+
+          {authError && <div className="text-xs font-semibold text-red-700">{authError}</div>}
+
+          <button
+            type="submit"
+            disabled={authenticating || pinInput.trim().length < 4}
+            className="w-full min-h-[46px] rounded-2xl bg-[#1F1A18] text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {authenticating ? 'Verificando...' : 'Entrar como Adamo (Plataforma)'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   const primarySlug = tenants[0]?.slug || 'deicy-yuliana';
 
   return (
@@ -59,45 +135,57 @@ export function PortalLauncher() {
       <header className="sticky top-0 z-30 bg-white/88 backdrop-blur-md border-b border-black/[0.05]">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center font-display font-bold text-sm shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#1F1A18] text-white flex items-center justify-center font-display font-bold text-sm shrink-0">
               BI
             </div>
             <div className="min-w-0">
-              <div className="font-display font-bold text-base truncate">Beauty Intelligence</div>
-              <div className="text-[11px] text-[#78716C] truncate">Estudio Digital White-Label</div>
+              <div className="font-display font-bold text-base truncate">Superadmin · Adamo</div>
+              <div className="text-[11px] text-[#78716C] truncate">Gobierno Global Multi-Salón</div>
             </div>
           </div>
-          <a
-            href="/admin"
-            className="min-h-[40px] px-4 rounded-full bg-[#1F1A18] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
-          >
-            <Settings className="w-3.5 h-3.5" /> Panel Admin
-          </a>
+          <div className="flex items-center gap-2">
+            <a
+              href="/admin"
+              className="min-h-[38px] px-3.5 rounded-full bg-[#1F1A18] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+            >
+              Modo Pruebas Global
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setSuperadminToken(null);
+                setSupTokenState(null);
+              }}
+              className="min-h-[38px] px-3 rounded-full bg-[#FAF7F4] text-[#57534E] text-xs font-semibold flex items-center gap-1 shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Salir
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-7 space-y-6">
-        <section className="editorial-card p-6 md:p-8 text-center space-y-3">
+        <section className="editorial-card p-6 md:p-7 space-y-3">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] text-[11px] font-semibold">
-            <Sparkles className="w-3.5 h-3.5" /> Plataforma Escalable Multi-Salón
+            <Sparkles className="w-3.5 h-3.5" /> Consola Plataforma Adamo · {tenants.length} Salones
           </span>
-          <h1 className="font-display font-semibold text-2xl md:text-4xl text-[#1F1A18] tracking-tight">
-            Tu salón en un enlace directo para WhatsApp
+          <h1 className="font-display font-semibold text-2xl md:text-3xl text-[#1F1A18] tracking-tight">
+            Gestión de Salones y Pruebas Globales
           </h1>
-          <p className="text-sm text-[#6C635E] max-w-xl mx-auto leading-relaxed">
-            Personaliza tu logo, colores, especialidades y agenda en minutos. Tus clientas buscan diseños, los prueban con su foto y reservan sin descargar aplicaciones.
+          <p className="text-xs text-[#6C635E] max-w-2xl leading-relaxed">
+            Desde aquí creas y auditas cualquier negocio en la plataforma. Los dueños solo ven su propio local en <code>/s/slug/admin</code> y las clientas solo su App en <code>/s/slug</code>.
           </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <div className="flex flex-wrap gap-2.5 pt-1">
             <a
               href={`/s/${encodeURIComponent(primarySlug)}`}
-              className="min-h-[46px] px-5 rounded-2xl bg-[var(--brand-primary)] text-white text-xs font-semibold shadow-md flex items-center gap-2"
+              className="min-h-[42px] px-4 rounded-2xl bg-[var(--brand-primary)] text-white text-xs font-semibold shadow-sm flex items-center gap-2"
             >
-              Ver App de Clientas <ArrowRight className="w-4 h-4" />
+              Probar App Clienta <ArrowRight className="w-4 h-4" />
             </a>
             <button
               type="button"
               onClick={() => setShowCreate((v) => !v)}
-              className="min-h-[46px] px-5 rounded-2xl bg-white ring-1 ring-black/[0.08] text-xs font-semibold flex items-center gap-1.5"
+              className="min-h-[42px] px-4 rounded-2xl bg-white ring-1 ring-black/[0.08] text-xs font-semibold flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> Crear Nuevo Salón
             </button>

@@ -202,8 +202,8 @@ export function analyzeTryOnPhoto(
   });
 }
 
-export function searchDesigns(vertical: string, q = ''): Promise<any> {
-  const qs = new URLSearchParams({ vertical, q });
+export function searchDesigns(vertical: string, q = '', zone = ''): Promise<any> {
+  const qs = new URLSearchParams({ vertical, q, ...(zone ? { zone } : {}) });
   return apiJson(`/api/v1/public/designs/search?${qs.toString()}`);
 }
 
@@ -219,11 +219,22 @@ export function importDesignFromUrl(
 export function generateAiDesigns(
   vertical_code: string,
   theme = '',
-  count = 4
+  count = 4,
+  zone = ''
 ): Promise<{ vertical_code: string; provider: string; generated: any[]; ai_generated: any[] }> {
   return apiJson('/api/v1/public/designs/generate-ai', {
     method: 'POST',
-    body: JSON.stringify({ vertical_code, theme, count }),
+    body: JSON.stringify({ vertical_code, theme, count, zone }),
+  });
+}
+
+export function isolateStudioBackdrop(
+  image_base64: string,
+  zone_hint: 'hand' | 'foot' | 'face' = 'hand'
+): Promise<{ isolated: boolean; provider: string; backdrop_hex: string; clean_data_url: string }> {
+  return apiJson('/api/v1/public/designs/isolate-studio-backdrop', {
+    method: 'POST',
+    body: JSON.stringify({ image_base64, zone_hint }),
   });
 }
 
@@ -248,30 +259,97 @@ export function renderHdTryOn(
 }
 
 /* ============================================================================
-   API PORTAL & ADMINISTRACIÓN UNIFICADA
+   SESIONES & API SEPARADA POR ROL (SUPERADMIN ADAMO / DUEÑO LOCAL)
    ============================================================================ */
+const SUPERADMIN_KEY = 'bi_superadmin_token_v1';
+const OWNER_KEY = (slug: string) => `bi_owner_token_${slug}`;
+
+export function getSuperadminToken(): string | null {
+  try {
+    return sessionStorage.getItem(SUPERADMIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSuperadminToken(tok: string | null) {
+  try {
+    if (tok) sessionStorage.setItem(SUPERADMIN_KEY, tok);
+    else sessionStorage.removeItem(SUPERADMIN_KEY);
+  } catch {}
+}
+
+export function getOwnerToken(slug: string): string | null {
+  try {
+    return sessionStorage.getItem(OWNER_KEY(slug));
+  } catch {
+    return null;
+  }
+}
+
+export function setOwnerToken(slug: string, tok: string | null) {
+  try {
+    if (tok) sessionStorage.setItem(OWNER_KEY(slug), tok);
+    else sessionStorage.removeItem(OWNER_KEY(slug));
+  } catch {}
+}
+
+function roleHeaders(slug?: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  const sup = getSuperadminToken();
+  if (sup) h['X-Superadmin-Token'] = sup;
+  if (slug) {
+    const own = getOwnerToken(slug);
+    if (own) h['X-Admin-Token'] = own;
+  }
+  return h;
+}
+
+export async function authenticateSuperadmin(
+  pin: string
+): Promise<{ authenticated: boolean; role: string; superadmin_token: string }> {
+  const res = await apiJson<{ authenticated: boolean; role: string; superadmin_token: string }>(
+    '/api/v1/superadmin/auth',
+    { method: 'POST', body: JSON.stringify({ pin }) }
+  );
+  if (res.superadmin_token) setSuperadminToken(res.superadmin_token);
+  return res;
+}
+
 export function fetchTenantsList(): Promise<{ default_slug: string; tenants: any[] }> {
-  return apiJson('/api/v1/tenants');
+  return apiJson('/api/v1/tenants', { headers: roleHeaders() });
 }
 
 export function createTenant(payload: Record<string, unknown>): Promise<any> {
-  return apiJson('/api/v1/tenants', { method: 'POST', body: JSON.stringify(payload) });
+  return apiJson('/api/v1/tenants', {
+    method: 'POST',
+    headers: roleHeaders(),
+    body: JSON.stringify(payload),
+  });
 }
 
 export function fetchAdminDashboard(slug: string): Promise<any> {
-  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/dashboard`);
+  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/dashboard`, {
+    headers: roleHeaders(slug),
+  });
 }
 
-export function verifyAdminPin(slug: string, pin: string): Promise<{ authenticated: boolean }> {
-  return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/verify-pin`, {
-    method: 'POST',
-    body: JSON.stringify({ pin }),
-  });
+export async function verifyAdminPin(
+  slug: string,
+  pin: string
+): Promise<{ authenticated: boolean; role?: string; slug?: string; admin_token?: string }> {
+  const res = await apiJson<{ authenticated: boolean; role?: string; slug?: string; admin_token?: string }>(
+    `/api/v1/admin/tenants/${encodeURIComponent(slug)}/verify-pin`,
+    { method: 'POST', body: JSON.stringify({ pin }) }
+  );
+  if (res.admin_token) setOwnerToken(slug, res.admin_token);
+  return res;
 }
 
 export function updateBrand(slug: string, payload: Record<string, unknown>): Promise<any> {
   return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/brand`, {
     method: 'PUT',
+    headers: roleHeaders(slug),
     body: JSON.stringify(payload),
   });
 }
@@ -279,6 +357,7 @@ export function updateBrand(slug: string, payload: Record<string, unknown>): Pro
 export function createService(slug: string, payload: Record<string, unknown>): Promise<any> {
   return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/services`, {
     method: 'POST',
+    headers: roleHeaders(slug),
     body: JSON.stringify(payload),
   });
 }
@@ -286,12 +365,14 @@ export function createService(slug: string, payload: Record<string, unknown>): P
 export function deleteService(slug: string, serviceId: string): Promise<any> {
   return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/services/${encodeURIComponent(serviceId)}`, {
     method: 'DELETE',
+    headers: roleHeaders(slug),
   });
 }
 
 export function createProfessional(slug: string, payload: Record<string, unknown>): Promise<any> {
   return apiJson(`/api/v1/admin/tenants/${encodeURIComponent(slug)}/professionals`, {
     method: 'POST',
+    headers: roleHeaders(slug),
     body: JSON.stringify(payload),
   });
 }
@@ -303,13 +384,13 @@ export function applyAdminAction(
 ): Promise<any> {
   return apiJson(
     `/api/v1/admin/tenants/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/action`,
-    { method: 'POST', body: JSON.stringify(payload) }
+    { method: 'POST', headers: roleHeaders(slug), body: JSON.stringify(payload) }
   );
 }
 
 export function sendAdminMessage(slug: string, appointmentId: string, body: string): Promise<any> {
   return apiJson(
     `/api/v1/admin/tenants/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/messages`,
-    { method: 'POST', body: JSON.stringify({ body }) }
+    { method: 'POST', headers: roleHeaders(slug), body: JSON.stringify({ body }) }
   );
 }

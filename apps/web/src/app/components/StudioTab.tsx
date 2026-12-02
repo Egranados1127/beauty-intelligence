@@ -11,7 +11,7 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-import { renderHdTryOn } from '../api';
+import { isolateStudioBackdrop, renderHdTryOn } from '../api';
 import { computeDesignAndVisualParams } from '../designBriefHelper';
 import { getOrInitAnchors, useAppStore } from '../store';
 import { BarberCutGlyph, BrowArchGlyph, LashCurlGlyph, NailShapeGlyph } from '../svgIcons';
@@ -21,6 +21,8 @@ import {
   CANVAS_W,
   detectLandmarksOnPhoto,
   downscaleImageFile,
+  loadImageToCanvas,
+  smartCropSubjectToStudioCanvas,
 } from '../visionEngine';
 import { DesignFinderSheet } from './DesignFinderSheet';
 import { StudioCameraOverlay } from './StudioCameraOverlay';
@@ -201,19 +203,35 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
   async function processPhotoBlob(blob: Blob) {
     setAnalyzingAi(true);
-    store.setAiStatusText('Analizando foto en alta definición...');
+    store.setAiStatusText('Limpiando fondo blanco de estudio...');
     try {
-      const { canvas, dataUrl } = await downscaleImageFile(blob, 1080);
+      const { canvas } = await downscaleImageFile(blob, 1080);
+      const croppedCanvas = await smartCropSubjectToStudioCanvas(activeVertical, canvas, nail.zone);
+      const croppedUrl = croppedCanvas.toDataURL('image/jpeg', 0.92);
+
+      let finalCanvas = croppedCanvas;
+      let finalUrl = croppedUrl;
+      try {
+        const zoneHint: 'hand' | 'foot' | 'face' =
+          activeVertical === 'NAIL_STUDIO' ? (nail.zone === 'PIES' ? 'foot' : 'hand') : 'face';
+        const iso = await isolateStudioBackdrop(croppedUrl, zoneHint);
+        if (iso?.clean_data_url) {
+          const cleanLoaded = await loadImageToCanvas(iso.clean_data_url, 1080);
+          finalCanvas = cleanLoaded.canvas;
+          finalUrl = iso.clean_data_url;
+        }
+      } catch {
+        // Continúa con recorte inteligente si falla aislamiento en red
+      }
+
       setZoom(1);
       setPan({ x: 0.5, y: 0.5 });
-      store.setUserPhoto(canvas, dataUrl);
+      store.setUserPhoto(finalCanvas, finalUrl);
       store.setSplitPct(14);
-      const detection = await detectLandmarksOnPhoto(activeVertical, canvas);
+      const detection = await detectLandmarksOnPhoto(activeVertical, finalCanvas);
       store.setAnchorsForVertical(activeVertical, detection.anchors);
-      store.setAiStatusText(
-        detection.detected ? `${detection.methodLabel} · Elige diseño y aplica con IA` : 'Foto lista · Elige diseño y aplica con IA'
-      );
-      onToast('Foto lista · Elige tu diseño o color y toca Aplicar con IA');
+      store.setAiStatusText('Fondo blanco estudio listo · Configura tu diseño y aplica con IA');
+      onToast('Foto limpia con fondo blanco lista · Configura tu diseño y toca Aplicar con IA');
     } catch {
       onToast('No pudimos procesar la foto.');
     } finally {
@@ -238,6 +256,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       const specByVertical =
         activeVertical === 'NAIL_STUDIO'
           ? {
+              zone: nail.zone,
               design_name: brief.name,
               design_code: inspirationDesignCode || nail.design,
               target_hex: brief.hex,
@@ -396,6 +415,30 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
   return (
     <div className="w-full max-w-2xl mx-auto px-3.5 pt-2.5 pb-28 space-y-3.5">
+      {/* Sub-sección Manos vs Pies dentro de Uñas */}
+      {activeVertical === 'NAIL_STUDIO' && (
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#EFE9E2]">
+          <button
+            type="button"
+            onClick={() => store.patchNail({ zone: 'MANOS' })}
+            className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all ${
+              nail.zone !== 'PIES' ? 'bg-white text-[#1F1A18] shadow-sm' : 'text-[#6C635E]'
+            }`}
+          >
+            ✋ Manos (Manicure)
+          </button>
+          <button
+            type="button"
+            onClick={() => store.patchNail({ zone: 'PIES', shape: 'CUADRADA', length: 'CORTO' })}
+            className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all ${
+              nail.zone === 'PIES' ? 'bg-white text-[#1F1A18] shadow-sm' : 'text-[#6C635E]'
+            }`}
+          >
+            🦶 Pies (Pedicure)
+          </button>
+        </div>
+      )}
+
       {/* =====================================================================
           1. LIENZO PROTAGONISTA FULL-BLEED + SPLIT TÁCTIL + DOCK FLOTANTE
          ===================================================================== */}
@@ -572,8 +615,10 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
           {activeVertical === 'NAIL_STUDIO' && vCatalog && (
             <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Diseño:</span>
-                {vCatalog.designs?.map((d: any) => (
+                <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">
+                  {nail.zone === 'PIES' ? 'Diseño Pies:' : 'Diseño:'}
+                </span>
+                {(nail.zone === 'PIES' && vCatalog.foot_designs ? vCatalog.foot_designs : vCatalog.designs)?.map((d: any) => (
                   <button
                     key={d.code}
                     type="button"
@@ -601,7 +646,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
-                {vCatalog.lengths?.map((l: any) => (
+                {(nail.zone === 'PIES' && vCatalog.foot_lengths ? vCatalog.foot_lengths : vCatalog.lengths)?.map((l: any) => (
                   <button
                     key={l.code}
                     type="button"
@@ -619,7 +664,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Forma:</span>
-                {vCatalog.shapes?.map((s: any) => (
+                {(nail.zone === 'PIES' && vCatalog.foot_shapes ? vCatalog.foot_shapes : vCatalog.shapes)?.map((s: any) => (
                   <button
                     key={s.code}
                     type="button"
@@ -952,6 +997,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
         open={finderOpen}
         onOpenChange={setFinderOpen}
         vertical={activeVertical}
+        zone={activeVertical === 'NAIL_STUDIO' ? nail.zone : 'MANOS'}
         onToast={onToast}
         onApplyDesign={({ dataUrl, textureCanvas, palette, title, primaryHex, accentHex, designCode, shape }) => {
           store.setCustomColorHex(primaryHex || null);

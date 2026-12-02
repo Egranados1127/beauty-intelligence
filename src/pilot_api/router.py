@@ -12,6 +12,7 @@ from src.pilot_api.design_search import (
     fetch_verified_image_bytes,
     generate_ai_designs_for_vertical,
     import_design_image_from_url,
+    isolate_subject_to_studio_backdrop,
     search_designs_for_vertical,
 )
 from src.pilot_api.store import get_saas_store
@@ -165,8 +166,38 @@ class ArcoCreatePayload(BaseModel):
     request_type: str = Field(default="ACCESO_CONSULTA")
 
 
+class SuperadminAuthPayload(BaseModel):
+    pin: str = Field(..., min_length=4, max_length=64)
+
+
+def _require_superadmin(x_superadmin_token: Optional[str]) -> str:
+    store = get_saas_store()
+    role = store.resolve_admin_role(target_slug=None, superadmin_token=x_superadmin_token)
+    if role != "SUPERADMIN":
+        raise HTTPException(status_code=401, detail="Acceso exclusivo de Superadmin de Plataforma (Adamo).")
+    return role
+
+
+def _require_salon_admin(slug: str, x_admin_token: Optional[str], x_superadmin_token: Optional[str]) -> str:
+    store = get_saas_store()
+    role = store.resolve_admin_role(target_slug=slug, admin_token=x_admin_token, superadmin_token=x_superadmin_token)
+    if not role:
+        raise HTTPException(status_code=401, detail="Ingresa el PIN del dueño del salón para continuar.")
+    return role
+
+
+@router.post("/superadmin/auth")
+async def superadmin_auth(payload: SuperadminAuthPayload):
+    store = get_saas_store()
+    tok = store.issue_superadmin_token(payload.pin)
+    if not tok:
+        raise HTTPException(status_code=401, detail="Clave de Superadmin incorrecta.")
+    return {"authenticated": True, "role": "SUPERADMIN", "superadmin_token": tok}
+
+
 @router.get("/tenants")
-async def list_tenants():
+async def list_tenants(x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token")):
+    _require_superadmin(x_superadmin_token)
     store = get_saas_store()
     return {
         "default_slug": store.state.get("default_slug", "deicy-yuliana"),
@@ -175,7 +206,11 @@ async def list_tenants():
 
 
 @router.post("/tenants", status_code=201)
-async def create_tenant(payload: TenantCreatePayload):
+async def create_tenant(
+    payload: TenantCreatePayload,
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_superadmin(x_superadmin_token)
     store = get_saas_store()
     return store.create_tenant(payload.model_dump())
 
@@ -341,12 +376,17 @@ async def public_tryon_analyze(slug: str, payload: TryOnAnalyzePayload):
 
 
 @router.get("/public/designs/search")
-async def public_designs_search(vertical: str = "NAIL_STUDIO", q: str = ""):
-    return search_designs_for_vertical(vertical, q)
+async def public_designs_search(vertical: str = "NAIL_STUDIO", q: str = "", zone: str = ""):
+    return search_designs_for_vertical(vertical, q, zone=zone)
 
 
 class ImportDesignUrlPayload(BaseModel):
     url: str = Field(..., min_length=8, max_length=1500)
+
+
+class IsolateBackdropPayload(BaseModel):
+    image_base64: str = Field(..., min_length=20)
+    zone_hint: str = Field(default="hand")
 
 
 @router.get("/public/designs/image-proxy")
@@ -363,6 +403,7 @@ class GenerateAiDesignsPayload(BaseModel):
     vertical_code: str = Field(default="NAIL_STUDIO")
     theme: str = Field(default="", max_length=120)
     count: int = Field(default=4, ge=1, le=4)
+    zone: str = Field(default="")
 
 
 @router.post("/public/designs/import-url")
@@ -372,7 +413,12 @@ async def public_designs_import_url(payload: ImportDesignUrlPayload):
 
 @router.post("/public/designs/generate-ai")
 async def public_designs_generate_ai(payload: GenerateAiDesignsPayload):
-    return generate_ai_designs_for_vertical(payload.vertical_code, payload.theme, payload.count)
+    return generate_ai_designs_for_vertical(payload.vertical_code, payload.theme, payload.count, zone=payload.zone)
+
+
+@router.post("/public/designs/isolate-studio-backdrop")
+async def public_designs_isolate_backdrop(payload: IsolateBackdropPayload):
+    return isolate_subject_to_studio_backdrop(payload.image_base64, zone_hint=payload.zone_hint)
 
 
 @router.post("/public/tenants/{slug}/tryon-hd")
@@ -392,16 +438,21 @@ async def public_tryon_hd(
 @router.post("/admin/tenants/{slug}/verify-pin")
 async def admin_verify_pin(slug: str, payload: PinVerifyPayload):
     store = get_saas_store()
-    valid = store.verify_admin_pin(slug, payload.pin)
-    if not valid:
+    tok = store.issue_owner_token(slug, payload.pin)
+    if not tok:
         raise HTTPException(status_code=401, detail="PIN incorrecto. Verifica e intenta de nuevo.")
-    return {"authenticated": True, "slug": slug}
+    return {"authenticated": True, "role": "OWNER", "slug": slug, "admin_token": tok}
 
 
 @router.get("/admin/tenants/{slug}/dashboard")
-async def admin_dashboard(slug: str):
+async def admin_dashboard(
+    slug: str,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    role = _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
-    data = store.get_admin_dashboard(slug)
+    data = store.get_admin_dashboard(slug, include_all_tenants=(role == "SUPERADMIN"))
     pub = _read_active_public_url()
     if pub:
         data.setdefault("share_info", {})["public_base_url"] = pub
@@ -409,32 +460,63 @@ async def admin_dashboard(slug: str):
 
 
 @router.put("/admin/tenants/{slug}/brand")
-async def admin_update_brand(slug: str, payload: BrandUpdatePayload):
+async def admin_update_brand(
+    slug: str,
+    payload: BrandUpdatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.update_brand(slug, payload.model_dump(exclude_none=True))
 
 
 @router.post("/admin/tenants/{slug}/services", status_code=201)
-async def admin_create_service(slug: str, payload: ServiceCreatePayload):
+async def admin_create_service(
+    slug: str,
+    payload: ServiceCreatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.create_service(slug, payload.model_dump(exclude_none=True))
 
 
 @router.delete("/admin/tenants/{slug}/services/{service_id}")
-async def admin_delete_service(slug: str, service_id: str):
+async def admin_delete_service(
+    slug: str,
+    service_id: str,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     store.delete_service(slug, service_id)
     return {"deleted": True, "service_id": service_id}
 
 
 @router.post("/admin/tenants/{slug}/professionals", status_code=201)
-async def admin_create_professional(slug: str, payload: ProfessionalCreatePayload):
+async def admin_create_professional(
+    slug: str,
+    payload: ProfessionalCreatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.create_professional(slug, payload.model_dump(exclude_none=True))
 
 
 @router.post("/admin/tenants/{slug}/appointments/{appointment_id}/action")
-async def admin_appointment_action(slug: str, appointment_id: str, payload: AppointmentActionPayload):
+async def admin_appointment_action(
+    slug: str,
+    appointment_id: str,
+    payload: AppointmentActionPayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.apply_appointment_action(
         slug,
@@ -447,12 +529,25 @@ async def admin_appointment_action(slug: str, appointment_id: str, payload: Appo
 
 
 @router.post("/admin/tenants/{slug}/appointments/{appointment_id}/messages", status_code=201)
-async def admin_post_appointment_message(slug: str, appointment_id: str, payload: AppointmentMessagePayload):
+async def admin_post_appointment_message(
+    slug: str,
+    appointment_id: str,
+    payload: AppointmentMessagePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.post_appointment_message(slug, appointment_id, sender_role="SALON", body=payload.body)
 
 
 @router.post("/admin/tenants/{slug}/arco", status_code=201)
-async def admin_create_arco(slug: str, payload: ArcoCreatePayload):
+async def admin_create_arco(
+    slug: str,
+    payload: ArcoCreatePayload,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+    x_superadmin_token: Optional[str] = Header(default=None, alias="X-Superadmin-Token"),
+):
+    _require_salon_admin(slug, x_admin_token, x_superadmin_token)
     store = get_saas_store()
     return store.create_arco_request(slug, payload.client_name, payload.request_type)

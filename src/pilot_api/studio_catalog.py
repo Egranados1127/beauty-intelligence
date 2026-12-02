@@ -17,6 +17,28 @@ STUDIO_CATALOG: Dict[str, Dict[str, Any]] = {
         "accent_hex": "#A63A4E",
         "flow_mode": "visual_studio",
         "camera_hint": "Coloca tu mano extendida con buena luz y alinea tus uñas en la guía.",
+        "zones": [
+            {"code": "MANOS", "label": "Manos (Manicure)"},
+            {"code": "PIES", "label": "Pies (Pedicure)"},
+        ],
+        "foot_shapes": [
+            {"code": "CUADRADA", "label": "Cuadrada Recta", "extra_min": 0, "extra_cop": 0},
+            {"code": "NATURAL", "label": "Natural Suave", "extra_min": 0, "extra_cop": 0},
+            {"code": "ALMENDRA", "label": "Ovalada Limpia", "extra_min": 5, "extra_cop": 5000},
+        ],
+        "foot_lengths": [
+            {"code": "CORTO", "label": "Al Ras Limpio", "scale": 0.85, "extra_min": 0, "extra_cop": 0},
+            {"code": "MEDIO", "label": "Corto Pulido", "scale": 1.0, "extra_min": 5, "extra_cop": 5000},
+            {"code": "LARGO", "label": "Semi-Largo Spa", "scale": 1.15, "extra_min": 10, "extra_cop": 10000},
+        ],
+        "foot_designs": [
+            {"code": "LISO_GLOSS", "label": "Liso Gloss", "art_complexity": "LISO", "finish": "gloss", "extra_min": 0, "extra_cop": 0},
+            {"code": "FRANCES_CLASICO", "label": "Francés Pies", "art_complexity": "FRANCES", "finish": "gloss", "extra_min": 10, "extra_cop": 10000},
+            {"code": "MICRO_FRANCES", "label": "Micro-Francés", "art_complexity": "FRANCES", "finish": "gloss", "extra_min": 10, "extra_cop": 10000},
+            {"code": "GLAZED_PERLA", "label": "Glazed Perla", "art_complexity": "NAIL_ART_BASICO", "finish": "pearl", "extra_min": 10, "extra_cop": 10000},
+            {"code": "BABY_BOOMER", "label": "Baby Boomer", "art_complexity": "NAIL_ART_BASICO", "finish": "gloss", "extra_min": 15, "extra_cop": 12000},
+            {"code": "DETALLE_ORO", "label": "Piedra / Oro", "art_complexity": "NAIL_ART_AVANZADO", "finish": "foil", "extra_min": 15, "extra_cop": 15000, "complex": True},
+        ],
         "shapes": [
             {"code": "NATURAL", "label": "Natural", "extra_min": 0, "extra_cop": 0},
             {"code": "CUADRADA", "label": "Cuadrada", "extra_min": 0, "extra_cop": 0},

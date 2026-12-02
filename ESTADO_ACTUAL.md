@@ -6,14 +6,14 @@
 |---|---|
 | Proyecto | BEAUTY INTELLIGENCE — SaaS multimódulo, multiempresa, multisucursal, multivertical |
 | Mercado inicial | Colombia (COP, America/Bogota) |
-| Nivel | N3 — Producción Crítica (**Fases 4 a 16 Construcción: `TASK-01..77` COMPLETADAS AL 100%**) |
-| Fase brief | Fases 4 a 16 ejecutadas activamente (`TASK-01..77` DONE) |
-| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Estudio Unificado 5 Verticales v3.1 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
+| Nivel | N3 — Producción Crítica (**Fases 4 a 17 Construcción: `TASK-01..83` COMPLETADAS AL 100%**) |
+| Fase brief | Fases 4 a 17 ejecutadas activamente (`TASK-01..83` DONE) |
+| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Fondo Blanco Estudio, Manos/Pies y Separación 3 Roles v3.2 (`5/5 static`, `23/23 contracts`, `37/37 unit` [94 pytest] + Playwright `360x800` + Docker OK)** |
 | Lanzador real | [`03_Despliegue/iniciar_beauty_intelligence.bat`](03_Despliegue/iniciar_beauty_intelligence.bat) (local `:8000`) + **Cloud HTTPS Permanente:** `https://github.com/Egranados1127/beauty-intelligence` → Render Docker (`render.yaml`) |
-| SPEC.md | [`SPEC.md`](SPEC.md) (v3.1.0 — N3, `REQ-01..22`, `CU-01..23`) |
-| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..77` `done`: 77/77 tareas completas) |
+| SPEC.md | [`SPEC.md`](SPEC.md) (v3.2.0 — N3, `REQ-01..23`, `CU-01..24`) |
+| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..83` `done`: 83/83 tareas completas) |
 | CONTRATOS/ | [`CONTRATOS/`](CONTRATOS/) (OpenAPI 3.1, AsyncAPI CloudEvents, SQL 11 schemas FORCE RLS, 6 Vertical Manifests 2020-12, AI FinOps Quotas, BI `K1..K11`, Compliance CO) |
-| verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 93 pytest] activos; `exit_code=0`) |
+| verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 94 pytest] activos; `exit_code=0`) |
 
 ## Estructura de carpetas
 
@@ -71,3 +71,7 @@
   1. **Flujo Unificado `1 solo paso IA` (`StudioTab.tsx` + `hd_tryon.py`):** Foto -> configurar gratis plantilla, forma/arco/curva/corte, largo/tamaño/barba y color/tono -> `1` clic en `Aplicar con IA ✨`. Corregido fallo de `ImagePrivacySanitizer` sobre plantillas SVG curadas (`data:image/svg+xml`) inyectando la ficha estructurada completa al prompt IA sin romper Pillow.
   2. **Cupo FinOps 3 Pruebas / 15 Días (`credit_ledger.py` + `plan_quotas_finops.json` + `store.py`):** Ventana móvil persistente de `15` días por usuaria (`phone_e164` o `X-Visitor-Id`) con contador visible `Te quedan X/3 pruebas IA (cada 15 días)` y endpoint `/tryon-quota`.
   3. **5 Verticales al Mismo Nivel (`CONTRATOS/` + `design_search.py` + `studio_catalog.py`):** Activado Cloud HD en `LASH_STUDIO` y `BARBER_STUDIO`; prompts especializados por vertical en `hd_tryon.py`; `12+` plantillas profesionales por vertical con ilustraciones SVG anatómicas reales en Cejas, Pestañas, Cabello y Barbería (y alineados `tone_families` en Cabello + `cuts`/`beards`/`tones` en Barbería). Verificado: `5/5 static`, `23/23 contracts`, `37/37 unit` (**93 tests pytest**), Playwright `360×800` 5 verticales (`ERRORS: []`), y `docker build -t beauty-intelligence:v31 .` en verde.
+- 2026-12-02 — **Fondo Blanco Estudio (`BiRefNet + Smart Crop`), `Uñas: Manos y Pies` y Separación Estrica 3 Roles (`Cliente / Dueño / Adamo`) v3.2 CERTIFICADO**:
+  1. **Fondo Blanco Estudio (`design_search.py` + `visionEngine.ts` + `StudioTab.tsx`):** Recorte inteligente automático sobre landmarks + endpoint `POST /api/v1/public/designs/isolate-studio-backdrop` (`fal-ai/birefnet/v2` ZDR o viñeta `#FAFAFA`), garantizando que tanto al usuario como al profesional (`BookingTab` snapshot limpio) solo llegue el sujeto centrado sobre blanco estudio limpio sin objetos de fondo.
+  2. **`Uñas: Manos vs Pies (Pedicure)` (`studio_catalog.py` + `design_search.py` + `hd_tryon.py` + `nail_studio.v1.json`):** Sub-pestañas `✋ Manos` y `🦶 Pies` con foto aislada independiente (`hand` vs `foot`), formas/largos/diseños de pedicure, ilustración `_svg_foot_editorial_card` (`12+` plantillas) y prompt pedicure dedicado.
+  3. **Separación Estrica 3 Roles (`store.py` + `router.py` + `AdminApp.tsx` + `PortalLauncher.tsx`):** **Clienta** (`/s/{slug}`, enlace WhatsApp sin acceso ni enlaces a administración); **Dueño del Local** (`/s/{slug}/admin`, acceso por PIN privado con `X-Admin-Token` HMAC, `all_tenants` oculto y cero selector/creación de otros salones, bloqueo `404` anti-salto); y **Superadmin Adamo** (`/` y `/superadmin` protegido con `BEAUTY_SUPERADMIN_PIN` default `ADAMO-2026` y `X-Superadmin-Token` para pruebas y creación global). Verificado: `5/5 static`, `23/23 contracts`, `37/37 unit` (**94 tests pytest**), Playwright `360×800` y `docker build -t beauty-intelligence:v32 .`.

@@ -28,6 +28,10 @@ export function BookingTab({ rendererRef, onBookedSuccess, onToast }: Props) {
     barber,
     skin,
     inspirationDataUrl,
+    customColorHex,
+    accentColorHex,
+    nailSizeScale,
+    inspirationTitle,
   } = store;
 
   const days = bootstrap?.upcoming_days || [];
@@ -53,8 +57,25 @@ export function BookingTab({ rendererRef, onBookedSuccess, onToast }: Props) {
         hair,
         barber,
         skin,
+        customColorHex,
+        accentColorHex,
+        nailSizeScale,
+        inspirationTitle,
       }),
-    [activeVertical, bootstrap?.studio_catalog, nail, brow, lash, hair, barber, skin]
+    [
+      activeVertical,
+      bootstrap?.studio_catalog,
+      nail,
+      brow,
+      lash,
+      hair,
+      barber,
+      skin,
+      customColorHex,
+      accentColorHex,
+      nailSizeScale,
+      inspirationTitle,
+    ]
   );
 
   useEffect(() => {
@@ -104,7 +125,7 @@ export function BookingTab({ rendererRef, onBookedSuccess, onToast }: Props) {
     }
     setSubmitting(true);
     try {
-      const snapshot = !['BARBER_STUDIO', 'SKIN_STUDIO'].includes(activeVertical)
+      const snapshot = activeVertical !== 'SKIN_STUDIO'
         ? rendererRef.current?.exportAfterSnapshot()
         : undefined;
 

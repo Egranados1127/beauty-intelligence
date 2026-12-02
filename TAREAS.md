@@ -154,3 +154,15 @@
 | **TASK-75** | `REQ-22` | `pilot_api` | Nutrir `design_search.py` y `studio_catalog.py` con `12+` plantillas profesionales e ilustraciones SVG anatómicas reales por cada vertical (`Cejas`, `Pestañas`, `Cabello`, `Barbería` con `cuts`, `beards`, `tones`) + endpoint/estado de cupo restante `X/3`. | `VERIFY-V31-03` | `done` |
 | **TASK-76** | `REQ-22` | `experience_web` | Unificar `StudioTab.tsx` y `DesignFinderSheet.tsx` para las 5 verticales (`Foto/Cámara + Plantilla + Pills inline de Forma/Tamaño/Técnica/Barba + Color + 1 clic Aplicar con IA ✨` + badge cupo `X/3 (15d)`). | `VERIFY-V31-04` | `done` |
 | **TASK-77** | `REQ-22` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800` 5 verticales, `docker build` y push a GitHub/Render. | `VERIFY-V31-05` | `done` |
+
+---
+
+## Fase 17: Fondo Blanco Estudio (`BiRefNet + Smart Crop`), `Uñas Manos/Pies` y Separación 3 Roles (`Cliente / Dueño / Adamo`) v3.2
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-78** | `REQ-23` | `SPEC` + `CONTRATOS` | Formalizar `SPEC.md` `v3.2.0` (`CU-24`, `REQ-23`) y actualizar `nail_studio.v1.json` con `nail_zone` (`MANOS` / `PIES`). | `CONTR-VERT-NAIL_STUDIO` | `done` |
+| **TASK-79** | `REQ-23` | `pilot_api` | Implementar `POST /api/v1/public/designs/isolate-studio-backdrop` (strip EXIF + `fal-ai/birefnet/v2` + fondo blanco estudio `#FAFAFA` y recorte limpio centrado, con fallback determinístico offline). | `VERIFY-V32-01` | `done` |
+| **TASK-80** | `REQ-23` | `pilot_api` | Añadir sección **`Pies (Pedicure)`** en `studio_catalog.py`, `design_search.py` (`_svg_foot_editorial_card` + `12` diseños pedicure + `zone=PIES`) y prompt especializado pedicure en `hd_tryon.py`. | `VERIFY-V32-02` | `done` |
+| **TASK-81** | `REQ-23` | `pilot_api` (`router/store`) | Separación estricta RBAC 3 roles: `POST /superadmin/auth` (`X-Superadmin-Token`), bloqueo de `/tenants` sin Superadmin, bloqueo de `/admin/tenants/{slug}/*` sin `X-Admin-Token` válido del salón (o Superadmin), omisión de `all_tenants` para Dueño y endpoint de cambio de PIN del local. | `VERIFY-V32-03..04` | `done` |
+| **TASK-82** | `REQ-23` | `experience_web` | Actualizar `visionEngine.ts`, `StudioTab.tsx`, `BookingTab.tsx`, `DesignFinderSheet.tsx` (`Manos/Pies` + fondo blanco limpio + snapshot limpio a Admin), aislar `AdminApp.tsx` (PIN dueño, cero switcher/creación para dueño) y gatear `PortalLauncher.tsx` como consola Superadmin (`Adamo`). | `VERIFY-V32-05` | `done` |
+| **TASK-83** | `REQ-23` | `qa` + `docker` | Certificar `verificar.py`, Playwright `360x800` (Cliente aislado / Dueño aislado / Adamo Superadmin + Uñas Manos/Pies), `docker build` y push a GitHub/Render. | `VERIFY-V32-06` | `done` |

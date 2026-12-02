@@ -235,6 +235,89 @@ export function releaseVisionModels() {
   hairSegmenterInst = null;
 }
 
+/**
+ * Auto-encuadre limpio centrado en las zonas clave detectadas por MediaPipe (mano o rostro)
+ * eliminando escritorios, teclados y desorden lateral sin recortar dedos/rostro.
+ */
+export async function smartCropSubjectToStudioCanvas(
+  vertical: VerticalCode,
+  photoCanvas: HTMLCanvasElement,
+  zone: 'MANOS' | 'PIES' = 'MANOS'
+): Promise<HTMLCanvasElement> {
+  if (vertical === 'NAIL_STUDIO' && zone === 'PIES') {
+    return photoCanvas;
+  }
+  const nav: any = typeof navigator !== 'undefined' ? navigator : {};
+  if (Number(nav.deviceMemory || 4) <= 2.5) {
+    return photoCanvas;
+  }
+  try {
+    const mp = await getVisionBundle();
+    const { FilesetResolver, HandLandmarker, FaceLandmarker } = mp;
+    const vision = await FilesetResolver.forVisionTasks('/static/mediapipe/wasm');
+    const w = photoCanvas.width;
+    const h = photoCanvas.height;
+    let xs: number[] = [];
+    let ys: number[] = [];
+
+    if (vertical === 'NAIL_STUDIO') {
+      if (!handLandmarkerInst) {
+        handLandmarkerInst = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'CPU' },
+          runningMode: 'IMAGE',
+          numHands: 1,
+          minHandDetectionConfidence: 0.5,
+        });
+      }
+      const lm = handLandmarkerInst.detect(photoCanvas)?.landmarks?.[0];
+      if (!lm || lm.length < 21) return photoCanvas;
+      xs = lm.map((p: any) => p.x * w);
+      ys = lm.map((p: any) => p.y * h);
+    } else {
+      if (!faceLandmarkerInst) {
+        faceLandmarkerInst = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'CPU' },
+          runningMode: 'IMAGE',
+          numFaces: 1,
+          minFaceDetectionConfidence: 0.5,
+        });
+      }
+      const lm = faceLandmarkerInst.detect(photoCanvas)?.faceLandmarks?.[0];
+      if (!lm || lm.length < 400) return photoCanvas;
+      xs = lm.map((p: any) => p.x * w);
+      ys = lm.map((p: any) => p.y * h);
+    }
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const bw = Math.max(40, maxX - minX);
+    const bh = Math.max(40, maxY - minY);
+    const padX = bw * 0.24;
+    const padTop = bh * (vertical === 'NAIL_STUDIO' ? 0.28 : 0.36);
+    const padBot = bh * 0.22;
+
+    const sx = Math.max(0, Math.floor(minX - padX));
+    const sy = Math.max(0, Math.floor(minY - padTop));
+    const ex = Math.min(w, Math.ceil(maxX + padX));
+    const ey = Math.min(h, Math.ceil(maxY + padBot));
+    const cw = ex - sx;
+    const ch = ey - sy;
+    if (cw < 120 || ch < 120 || (cw >= w * 0.92 && ch >= h * 0.92)) {
+      return photoCanvas;
+    }
+
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    out.getContext('2d')!.drawImage(photoCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
+    return out;
+  } catch {
+    return photoCanvas;
+  }
+}
+
 export async function detectLandmarksOnPhoto(
   vertical: VerticalCode,
   photoCanvas: HTMLCanvasElement
