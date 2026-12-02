@@ -112,9 +112,20 @@ def _call_gemini_image_zdr(
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(ref_bytes).decode("ascii")}})
 
     model = os.environ.get("BEAUTY_GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = json.dumps({
+        "contents": [{"parts": parts}],
+        "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
 
     with urllib.request.urlopen(req, timeout=25.0) as resp:
         data = json.loads(resp.read().decode("utf-8"))
