@@ -32,7 +32,8 @@ interface AppState {
   barber: { cutStyle: string; beardRitual: boolean; hotTowel: boolean };
   skin: { skinType: string; protocol: string; nonMedicalAck: boolean };
 
-  // Foto propia, MediaPipe landmarks, diseño buscado y slider 60fps
+  // Foto propia aislada por grupo anatómico (hand vs face), landmarks y diseño
+  photosByGroup: Partial<Record<'hand' | 'face', { canvas: HTMLCanvasElement; dataUrl: string }>>;
   userPhotoCanvas: HTMLCanvasElement | null;
   userPhotoDataUrl: string | null;
   inspirationDataUrl: string | null;
@@ -154,6 +155,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     nonMedicalAck: false,
   },
 
+  photosByGroup: {},
   userPhotoCanvas: null,
   userPhotoDataUrl: null,
   inspirationDataUrl: null,
@@ -186,11 +188,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   setError: (error) => set({ error, loading: false }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setActiveVertical: (v) => {
-    const { bootstrap } = get();
+    const { bootstrap, photosByGroup } = get();
     const firstSrv = bootstrap?.services.find((s) => s.vertical_code === v);
+    const grp = v === 'NAIL_STUDIO' ? 'hand' : 'face';
+    const grpPhoto = photosByGroup[grp] || null;
     set({
       activeVertical: v,
       selectedServiceIds: firstSrv ? [firstSrv.id] : [],
+      userPhotoCanvas: grpPhoto?.canvas || null,
+      userPhotoDataUrl: grpPhoto?.dataUrl || null,
+      hdRenderedCanvas: null,
+      hdModeLabel: null,
+      aiStatusText: grpPhoto
+        ? 'Foto lista · Ajusta o busca un diseño'
+        : 'Toca tu foto o busca un diseño para probarlo',
     });
   },
   toggleServiceId: (id) =>
@@ -217,7 +228,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   patchSkin: (p) => set((s) => ({ skin: { ...s.skin, ...p } })),
 
   setUserPhoto: (userPhotoCanvas, userPhotoDataUrl) =>
-    set({ userPhotoCanvas, userPhotoDataUrl, hdRenderedCanvas: null, hdModeLabel: null }),
+    set((s) => {
+      const grp = s.activeVertical === 'NAIL_STUDIO' ? 'hand' : 'face';
+      const nextGroups = { ...s.photosByGroup };
+      if (userPhotoCanvas && userPhotoDataUrl) {
+        nextGroups[grp] = { canvas: userPhotoCanvas, dataUrl: userPhotoDataUrl };
+      } else {
+        delete nextGroups[grp];
+      }
+      return {
+        photosByGroup: nextGroups,
+        userPhotoCanvas,
+        userPhotoDataUrl,
+        hdRenderedCanvas: null,
+        hdModeLabel: null,
+      };
+    }),
   setInspirationDesign: ({ dataUrl, textureCanvas = null, palette = [], title = null, accentHex = null }) =>
     set({
       inspirationDataUrl: dataUrl,

@@ -448,7 +448,7 @@ export async function analyzeLiveFramingOnVideo(
   vertical: VerticalCode,
   videoEl: HTMLVideoElement,
   mirrored = false
-): Promise<{ aligned: boolean; hint: string }> {
+): Promise<{ aligned: boolean; hint: string; center?: { x: number; y: number } }> {
   if (!videoEl.videoWidth || !videoEl.videoHeight) {
     return { aligned: false, hint: 'Iniciando cámara...' };
   }
@@ -480,31 +480,45 @@ export async function analyzeLiveFramingOnVideo(
           baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'GPU' },
           runningMode: 'IMAGE',
           numHands: 1,
-          minHandDetectionConfidence: 0.45,
+          minHandDetectionConfidence: 0.55,
         }).catch(() =>
           HandLandmarker.createFromOptions(vision, {
             baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'CPU' },
             runningMode: 'IMAGE',
             numHands: 1,
-            minHandDetectionConfidence: 0.45,
+            minHandDetectionConfidence: 0.55,
           })
         );
       }
       const res = handLandmarkerInst.detect(frame);
       const lm = res?.landmarks?.[0];
       if (!lm || lm.length < 21) {
-        return { aligned: false, hint: 'Ubica tu mano dentro de la guía de 5 dedos' };
+        return { aligned: false, hint: 'Coloca tu mano dentro de la silueta de 5 dedos' };
       }
       const keyPts = [0, 4, 8, 12, 16, 20].map((idx) => lm[idx]);
-      const inside = keyPts.every((p: any) => p.x > 0.06 && p.x < 0.94 && p.y > 0.06 && p.y < 0.94);
+      // Todos los dedos dentro de la zona central de la silueta (no en los bordes extremos)
+      const insideSilhouette = keyPts.every(
+        (p: any) => p.x >= 0.16 && p.x <= 0.84 && p.y >= 0.14 && p.y <= 0.88
+      );
       const palmSpan = Math.hypot(lm[5].x - lm[17].x, lm[5].y - lm[17].y);
-      if (!inside) {
-        return { aligned: false, hint: 'Centra todos los dedos dentro de la silueta' };
+      const fingersOpen = lm[8].y < lm[5].y && lm[12].y < lm[9].y && lm[16].y < lm[13].y;
+      if (!insideSilhouette) {
+        return { aligned: false, hint: 'Centra todos tus dedos dentro de la silueta' };
       }
-      if (palmSpan < 0.13) {
-        return { aligned: false, hint: 'Acerca un poco más la mano' };
+      if (!fingersOpen) {
+        return { aligned: false, hint: 'Extiende suavemente los dedos hacia arriba' };
       }
-      return { aligned: true, hint: '¡Mano alineada! Mantén quieto...' };
+      if (palmSpan < 0.16) {
+        return { aligned: false, hint: 'Acerca un poco más la mano a la cámara' };
+      }
+      if (palmSpan > 0.48) {
+        return { aligned: false, hint: 'Aleja un poco la mano para ver los 5 dedos' };
+      }
+      return {
+        aligned: true,
+        hint: '¡Mano bien ubicada! No te muevas...',
+        center: { x: lm[9].x, y: lm[9].y },
+      };
     }
 
     // Verticales faciales (Cejas, Pestañas, Cabello, Barbería, Facial)
@@ -513,13 +527,13 @@ export async function analyzeLiveFramingOnVideo(
         baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'GPU' },
         runningMode: 'IMAGE',
         numFaces: 1,
-        minFaceDetectionConfidence: 0.45,
+        minFaceDetectionConfidence: 0.55,
       }).catch(() =>
         FaceLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'CPU' },
           runningMode: 'IMAGE',
           numFaces: 1,
-          minFaceDetectionConfidence: 0.45,
+          minFaceDetectionConfidence: 0.55,
         })
       );
     }
@@ -529,23 +543,36 @@ export async function analyzeLiveFramingOnVideo(
       return { aligned: false, hint: 'Ubica tu rostro dentro del óvalo con buena luz' };
     }
     const nose = lm[1];
+    const forehead = lm[10];
     const leftEye = lm[33];
     const rightEye = lm[263];
     const eyeSpan = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
     const tilt = Math.abs(rightEye.y - leftEye.y);
-    const centered = nose.x > 0.28 && nose.x < 0.72 && nose.y > 0.26 && nose.y < 0.76;
+    const centered =
+      nose.x >= 0.34 &&
+      nose.x <= 0.66 &&
+      nose.y >= 0.32 &&
+      nose.y <= 0.68 &&
+      forehead.y >= 0.10;
     if (!centered) {
-      return { aligned: false, hint: 'Centra tu rostro dentro del óvalo' };
+      return { aligned: false, hint: 'Centra tu rostro y frente dentro del óvalo' };
     }
-    if (eyeSpan < 0.14) {
+    if (eyeSpan < 0.18) {
       return { aligned: false, hint: 'Acércate un poco más a la cámara' };
     }
-    if (tilt > 0.08) {
-      return { aligned: false, hint: 'Mantén el rostro derecho mirando al frente' };
+    if (eyeSpan > 0.44) {
+      return { aligned: false, hint: 'Aléjate un poco para no cortar el rostro' };
     }
-    return { aligned: true, hint: '¡Rostro perfecto! Mantén quieto...' };
+    if (tilt > 0.055) {
+      return { aligned: false, hint: 'Mantén la cabeza recta mirando al frente' };
+    }
+    return {
+      aligned: true,
+      hint: '¡Rostro perfecto! No te muevas...',
+      center: { x: nose.x, y: nose.y },
+    };
   } catch {
-    return { aligned: false, hint: 'Alinea dentro de la guía y captura' };
+    return { aligned: false, hint: 'Alinea dentro de la guía y toca capturar' };
   }
 }
 

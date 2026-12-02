@@ -122,3 +122,13 @@
 | **TASK-61** | `REQ-19` | `experience_web` | Calibrar `visionEngine.ts`: cutícula real (`0.45 * distalLen`), ancho/largo proporcional por falange, polígono completo de ceja 10 puntos, pestañas finas proporcionales al ojo y shader de salón sin distorsionar fotos. | `VERIFY-V23-03` | `done` |
 | **TASK-62** | `REQ-19` | `experience_web` + `pilot_api` | Exponer Largo/Tamaño y Forma directo bajo el lienzo, proteger `U1` ante fallback sin clave en `/tryon-hd` (`hd_cloud_enabled`), y mejorar `_photometric_server_fallback` YCbCr. | `VERIFY-V23-04` | `done` |
 | **TASK-63** | `REQ-18`, `REQ-19` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V23-01..05` | `done` |
+
+---
+
+## Fase 14: Multi-Proveedor Nano Banana / OpenRouter / OpenAI, Aislamiento Mano vs Rostro y Estabilización Auto-Captura v2.4
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-64** | `REQ-20` | `pilot_api` | Implementar adaptadores ZDR en `hd_tryon.py` para `FAL_KEY` (`fal-ai/nano-banana-pro/edit`), `OPENROUTER_API_KEY` (`google/gemini-3.1-flash-image`), `OPENAI_API_KEY` (`gpt-image-1`) y `GEMINI_API_KEY`, exponiendo `hd_cloud_enabled` para cualquiera activo. | `VERIFY-V24-01` | `done` |
+| **TASK-65** | `REQ-20` | `experience_web` | Aislar fotos por grupo anatómico (`hand` para Uñas vs `face` para Cejas/Pestañas/Cabello) en `store.ts` y `StudioTab.tsx` evitando que la mano quede quemada al cambiar de pestaña. | `VERIFY-V24-02` | `done` |
+| **TASK-66** | `REQ-20` | `experience_web` | Calibrar auto-captura en `visionEngine.ts` + `StudioCameraOverlay.tsx`: warmup `1.5s`, límites estrictos de silueta, verificación de quietud entre frames y conteo sostenido de 4 lecturas (`~1.4s`). | `VERIFY-V24-03` | `done` |
+| **TASK-67** | `REQ-20` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V24-01..04` | `done` |

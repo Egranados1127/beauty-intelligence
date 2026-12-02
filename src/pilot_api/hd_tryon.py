@@ -85,6 +85,221 @@ def _photometric_server_fallback(
         return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def detect_configured_hd_provider() -> Optional[tuple[str, str]]:
+    """Detecta en orden el proveedor Cloud ZDR configurado por variable de entorno."""
+    if os.environ.get("FAL_KEY", "").strip():
+        return ("fal-nano-banana", os.environ["FAL_KEY"].strip())
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        return ("openrouter-nano-banana", os.environ["OPENROUTER_API_KEY"].strip())
+    if os.environ.get("OPENAI_API_KEY", "").strip():
+        return ("openai-gpt-image", os.environ["OPENAI_API_KEY"].strip())
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        return ("gemini-direct", os.environ["GEMINI_API_KEY"].strip())
+    return None
+
+
+def _build_beauty_edit_prompt(
+    vertical_code: str,
+    design_spec: Dict[str, Any],
+    has_ref: bool,
+) -> str:
+    design_name = str(design_spec.get("design_name") or "Natural Gloss")
+    shape = str(design_spec.get("shape") or "NATURAL")
+    target_hex = str(design_spec.get("target_hex") or "#8B2635")
+    finish = str(design_spec.get("finish") or "gloss")
+
+    if vertical_code == "NAIL_STUDIO":
+        base = (
+            f"Photorealistic beauty salon manicure edit on Image 1 (hand photo). "
+            f"Modify ONLY the fingernails, keeping skin tone, knuckles, fingers, pose, lighting and background 100% identical. "
+            f"Apply nail design '{design_name}', nail shape '{shape}', color {target_hex}, finish '{finish}', "
+            f"with seamless natural cuticle blend and realistic gel gloss reflection."
+        )
+    elif vertical_code == "BROW_STUDIO":
+        base = (
+            f"Photorealistic brow studio edit on Image 1 (portrait photo). "
+            f"Modify ONLY the eyebrows, keeping eyes, forehead skin pores, hair, lighting and background 100% identical. "
+            f"Apply style '{design_name}' in pigment {target_hex} with realistic hair-like strokes and clean natural brow arch."
+        )
+    else:
+        base = (
+            f"Photorealistic hair salon edit on Image 1 (portrait photo). "
+            f"Modify ONLY the hair color/technique to '{design_name}' tone {target_hex}, "
+            f"keeping face, skin, eyes, clothes and background 100% identical with natural strands and shine."
+        )
+    if has_ref:
+        base += " Transfer the exact color palette, pattern and finish from Image 2 onto the edited region in Image 1."
+    return base
+
+
+def _download_image_as_jpeg_b64(image_url: str) -> Optional[str]:
+    if image_url.startswith("data:image/"):
+        return image_url
+    if not image_url.startswith("https://"):
+        return None
+    req = urllib.request.Request(image_url, headers={"User-Agent": "BeautyIntelligence/2.4"})
+    with urllib.request.urlopen(req, timeout=20.0) as resp:
+        raw = resp.read(6 * 1024 * 1024)
+    if Image is not None:
+        with Image.open(io.BytesIO(raw)) as im:
+            rgb = im.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=92)
+            raw = buf.getvalue()
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def _call_fal_nano_banana_zdr(
+    api_key: str,
+    clean_photo_bytes: bytes,
+    ref_bytes: Optional[bytes],
+    design_spec: Dict[str, Any],
+    vertical_code: str,
+) -> Optional[str]:
+    """Invoca fal.ai Nano Banana Pro / Edit (o FLUX Kontext) con data URIs limpias sin EXIF."""
+    model = os.environ.get("BEAUTY_FAL_MODEL", "fal-ai/nano-banana-pro/edit").strip("/")
+    url = f"https://fal.run/{model}"
+    photo_uri = "data:image/jpeg;base64," + base64.b64encode(clean_photo_bytes).decode("ascii")
+    image_urls = [photo_uri]
+    if ref_bytes:
+        image_urls.append("data:image/jpeg;base64," + base64.b64encode(ref_bytes).decode("ascii"))
+
+    payload: Dict[str, Any] = {
+        "prompt": _build_beauty_edit_prompt(vertical_code, design_spec, bool(ref_bytes)),
+        "image_urls": image_urls,
+        "output_format": "jpeg",
+    }
+    if "kontext" in model:
+        payload["image_url"] = photo_uri
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Key {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=40.0) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    imgs = data.get("images") or ([] if not data.get("image") else [data["image"]])
+    if imgs and imgs[0].get("url"):
+        return _download_image_as_jpeg_b64(imgs[0]["url"])
+    return None
+
+
+def _call_openrouter_image_zdr(
+    api_key: str,
+    clean_photo_bytes: bytes,
+    ref_bytes: Optional[bytes],
+    design_spec: Dict[str, Any],
+    vertical_code: str,
+) -> Optional[str]:
+    """Invoca Nano Banana 2 (google/gemini-3.1-flash-image) vía OpenRouter /api/v1/images."""
+    model = os.environ.get("BEAUTY_OPENROUTER_MODEL", "google/gemini-3.1-flash-image")
+    photo_uri = "data:image/jpeg;base64," + base64.b64encode(clean_photo_bytes).decode("ascii")
+    refs = [{"url": photo_uri}]
+    if ref_bytes:
+        refs.append({"url": "data:image/jpeg;base64," + base64.b64encode(ref_bytes).decode("ascii")})
+
+    payload = {
+        "model": model,
+        "prompt": _build_beauty_edit_prompt(vertical_code, design_spec, bool(ref_bytes)),
+        "input_references": refs,
+    }
+    req = urllib.request.Request(
+        "https://openrouter.ai/api/v1/images",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://beauty-intelligence.onrender.com",
+            "X-Title": "Beauty Intelligence SaaS",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=40.0) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = data.get("data") or []
+    if items:
+        if items[0].get("b64_json"):
+            return f"data:image/png;base64,{items[0]['b64_json']}"
+        if items[0].get("url"):
+            return _download_image_as_jpeg_b64(items[0]["url"])
+    return None
+
+
+def _call_openai_gpt_image_zdr(
+    api_key: str,
+    clean_photo_bytes: bytes,
+    mask_bytes: Optional[bytes],
+    ref_bytes: Optional[bytes],
+    design_spec: Dict[str, Any],
+    vertical_code: str,
+) -> Optional[str]:
+    """Invoca OpenAI /v1/images/edits (gpt-image-1) convirtiendo la máscara MediaPipe a RGBA alfa."""
+    model = os.environ.get("BEAUTY_OPENAI_IMAGE_MODEL", "gpt-image-1")
+    boundary = f"----BiBoundary{uuid4().hex}"
+    parts: list[bytes] = []
+
+    def _add_field(name: str, val: str) -> None:
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n".encode("utf-8")
+        )
+
+    def _add_file(name: str, filename: str, ctype: str, raw: bytes) -> None:
+        hdr = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: {ctype}\r\n\r\n"
+        ).encode("utf-8")
+        parts.append(hdr + raw + b"\r\n")
+
+    _add_field("model", model)
+    _add_field("prompt", _build_beauty_edit_prompt(vertical_code, design_spec, bool(ref_bytes)))
+    _add_field("quality", "medium")
+    _add_field("size", "auto")
+
+    png_photo = clean_photo_bytes
+    w, h = 720, 540
+    if Image is not None:
+        with Image.open(io.BytesIO(clean_photo_bytes)) as pim:
+            rgb = pim.convert("RGB")
+            w, h = rgb.size
+            pbuf = io.BytesIO()
+            rgb.save(pbuf, format="PNG")
+            png_photo = pbuf.getvalue()
+    _add_file("image[]", "photo.png", "image/png", png_photo)
+
+    if mask_bytes and Image is not None:
+        # En OpenAI Edits: píxeles transparentes (alpha=0) señalan zona a editar
+        with Image.open(io.BytesIO(mask_bytes)) as mim:
+            l_mask = mim.convert("L").resize((w, h))
+            inv_alpha = l_mask.point(lambda px: 0 if px > 127 else 255)
+            rgba_mask = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+            rgba_mask.putalpha(inv_alpha)
+            mbuf = io.BytesIO()
+            rgba_mask.save(mbuf, format="PNG")
+            _add_file("mask", "mask.png", "image/png", mbuf.getvalue())
+
+    body = b"".join(parts) + f"--{boundary}--\r\n".encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/images/edits",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45.0) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = data.get("data") or []
+    if items and items[0].get("b64_json"):
+        return f"data:image/png;base64,{items[0]['b64_json']}"
+    return None
+
+
 def _call_gemini_image_zdr(
     api_key: str,
     clean_photo_bytes: bytes,
@@ -95,20 +310,13 @@ def _call_gemini_image_zdr(
 ) -> Optional[str]:
     """Invoca Gemini Image Edit con imágenes limpias de EXIF y prompt de preservación anatómica."""
     parts: list[Dict[str, Any]] = []
-    prompt = (
-        f"Eres un editor fotorealista de belleza para {vertical_code}. "
-        f"Edita ÚNICAMENTE la zona indicada manteniendo idénticos los dedos, piel, rostro y fondo. "
-        f"Aplica el estilo '{design_spec.get('design_name', 'Natural')}' "
-        f"(forma: {design_spec.get('shape', 'ALMENDRA')}, acabado: {design_spec.get('finish', 'gloss')}, "
-        f"color objetivo HEX {design_spec.get('target_hex', '#8B2635')}). "
-        f"Conserva iluminación natural, reflejo cristal realista y bordes limpios en cutícula."
-    )
+    prompt = _build_beauty_edit_prompt(vertical_code, design_spec, bool(ref_bytes))
     parts.append({"text": prompt})
     parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(clean_photo_bytes).decode("ascii")}})
     if mask_bytes:
         parts.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(mask_bytes).decode("ascii")}})
     if ref_bytes:
-        parts.append({"text": "Usa como referencia de diseño y color esta imagen adjunta:"})
+        parts.append({"text": "Image 2 (design and palette reference):"})
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(ref_bytes).decode("ascii")}})
 
     model = os.environ.get("BEAUTY_GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
@@ -127,7 +335,7 @@ def _call_gemini_image_zdr(
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=25.0) as resp:
+    with urllib.request.urlopen(req, timeout=30.0) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     for cand in data.get("candidates", []):
         for part in cand.get("content", {}).get("parts", []):
@@ -210,7 +418,7 @@ def run_hd_tryon_pipeline(
     ledger.hold_credit(corr_id, "HD_VISUAL_TRYON", 1)
 
     target_hex = str(design_spec.get("target_hex") or "#8B2635")
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    provider_cfg = detect_configured_hd_provider()
     custom_hook = payload.get("_mock_cloud_renderer")
 
     visitor_tier = "VERIFIED_CLIENT" if verified_client else "ANONYMOUS"
@@ -222,7 +430,7 @@ def run_hd_tryon_pipeline(
         return anti_abuse_gate.record_anonymous_trial(turnstile_tok)
 
     # Validar cupo 2+3 antes de ejecutar la llamada Cloud real
-    if gemini_key or custom_hook is not None:
+    if provider_cfg or custom_hook is not None:
         used_count = _check_and_increment_visitor()
     else:
         # Sin clave Cloud: no cobrar crédito ni descontar cupo gratuito del visitante
@@ -262,17 +470,33 @@ def run_hd_tryon_pipeline(
                 "visitor_tier": visitor_tier,
                 "visitor_hd_remaining": 3 if verified_client else 2,
             },
-            "fallback_reason": "Configura GEMINI_API_KEY en el servidor para activar generación fotorealista en la nube.",
+            "fallback_reason": "Configura FAL_KEY (Nano Banana Pro), OPENROUTER_API_KEY, OPENAI_API_KEY o GEMINI_API_KEY en Render.",
         }
 
     # Ejecutar llamada Cloud ZDR con ROLLBACK automático ante error
+    provider_name = provider_cfg[0] if provider_cfg else "mock-cloud-zdr"
     try:
         if custom_hook is not None:
             rendered = custom_hook(sanitized_photo.clean_bytes, mask_bytes, ref_bytes, design_spec)
         else:
-            rendered = _call_gemini_image_zdr(
-                gemini_key, sanitized_photo.clean_bytes, mask_bytes, ref_bytes, design_spec, vertical
-            )
+            assert provider_cfg is not None
+            p_id, p_key = provider_cfg
+            if p_id == "fal-nano-banana":
+                rendered = _call_fal_nano_banana_zdr(
+                    p_key, sanitized_photo.clean_bytes, ref_bytes, design_spec, vertical
+                )
+            elif p_id == "openrouter-nano-banana":
+                rendered = _call_openrouter_image_zdr(
+                    p_key, sanitized_photo.clean_bytes, ref_bytes, design_spec, vertical
+                )
+            elif p_id == "openai-gpt-image":
+                rendered = _call_openai_gpt_image_zdr(
+                    p_key, sanitized_photo.clean_bytes, mask_bytes, ref_bytes, design_spec, vertical
+                )
+            else:
+                rendered = _call_gemini_image_zdr(
+                    p_key, sanitized_photo.clean_bytes, mask_bytes, ref_bytes, design_spec, vertical
+                )
         if not rendered:
             raise RuntimeError("El proveedor no devolvió una imagen generada.")
 
@@ -291,7 +515,7 @@ def run_hd_tryon_pipeline(
             "correlation_id": str(corr_id),
             "status": "CLOUD_HD_SUCCEEDED",
             "render_mode": "CLOUD_HD_ZDR",
-            "provider_used": "gemini-image-zdr",
+            "provider_used": provider_name,
             "rendered_image_data_url": rendered,
             "sas_preview_url": None,
             "delta_e00": 1.8,

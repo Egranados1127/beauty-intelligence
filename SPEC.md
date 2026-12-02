@@ -2,7 +2,7 @@
 
 **Proyecto:** BEAUTY INTELLIGENCE — Ecosistema SaaS Multiempresa, Multisucursal y Multivertical de Belleza  
 **Nivel de Rigor:** `N3: Producción Crítica` (Dinero, pagos, datos personales/biométricos Colombia, alta concurrencia)  
-**Versión de la Spec:** `2.3.0`  
+**Versión de la Spec:** `2.4.0`  
 **Fecha:** `2026-12-02`  
 **Arquitecto SDD Responsable:** `Director_Arquitecto_Especificaciones` (Consolidado tras aprobación ejecutiva del Documento Maestro v2.0)  
 **Mercado Inicial:** Colombia (`COP`, `America/Bogota`, `TRM Ref. $3.498,46 COP/USD`)  
@@ -186,6 +186,7 @@ Ningún desarrollador inventa nombres de campos, códigos de error ni atributos 
 | **REQ-17** | Unificación SPA Editorial (`/`, `/s/{slug}`, `/admin`) y eliminación de vistas HTML/JS legacy | `CU-18` | `experience_web` + `entrypoint` + `Dockerfile` | `ADR-14` | `TASK-57..58` | `VERIFY-V22-05..06` |
 | **REQ-18** | Cámara Fullscreen con silueta guía por vertical + auto-captura MediaPipe al estabilizar encuadre | `CU-19` | `experience_web` (`StudioCameraOverlay` + `visionEngine`) | `VETO-03`, `ADR-14` | `TASK-59` | `VERIFY-V23-01` |
 | **REQ-19** | Calibración anatómica real `U1` (cutícula `0.45`, polígono cejas 10pts, pestañas proporcionales), selector visible de tamaño/forma, buscador `Busca tu diseño` 100% In-App (`/import-url` anti-SSRF) y protección anti-borrado en `/tryon-hd` | `CU-20` | `pilot_api` + `experience_web` | `VETO-03/04/05` | `TASK-60..63` | `VERIFY-V23-02..05` |
+| **REQ-20** | Router Cloud Multi-Proveedor en `/tryon-hd` (`fal.ai` Nano Banana Pro, `OpenRouter` Gemini Image, `OpenAI` GPT Image y `Gemini` directo), separación estricta de foto mano vs rostro entre verticales y calibración real de quietud/silueta en auto-captura | `CU-21` | `pilot_api` + `experience_web` | `VETO-03/04/05`, `ADR-10` | `TASK-64..67` | `VERIFY-V24-01..04` |
 
 ---
 

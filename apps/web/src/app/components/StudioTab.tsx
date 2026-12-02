@@ -120,6 +120,23 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     ]
   );
 
+  // Re-detectar rasgos si el usuario ya tiene selfie facial y cambia de pestaña (Cejas <-> Pestañas <-> Cabello)
+  useEffect(() => {
+    if (!userPhotoCanvas) return;
+    if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
+    const existing = store.anchorsByVertical[activeVertical];
+    if (existing && existing.source === 'mediapipe') return;
+    let active = true;
+    detectLandmarksOnPhoto(activeVertical, userPhotoCanvas).then((res) => {
+      if (!active) return;
+      store.setAnchorsForVertical(activeVertical, res.anchors);
+      store.setAiStatusText(res.methodLabel);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeVertical, userPhotoCanvas]);
+
   // Actualizar buffers Antes / Después (sin bordes punteados UI)
   useEffect(() => {
     const renderer = rendererRef.current;

@@ -175,6 +175,7 @@ export interface BootstrapPayload {
   studio_catalog: Record<string, any>;
   upcoming_days: UpcomingDay[];
   hd_cloud_enabled?: boolean;
+  hd_provider?: string | null;
   public_base_url?: string;
 }
 

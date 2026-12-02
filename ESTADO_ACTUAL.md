@@ -6,12 +6,12 @@
 |---|---|
 | Proyecto | BEAUTY INTELLIGENCE — SaaS multimódulo, multiempresa, multisucursal, multivertical |
 | Mercado inicial | Colombia (COP, America/Bogota) |
-| Nivel | N3 — Producción Crítica (**Fases 4 a 13 Construcción: `TASK-01..63` COMPLETADAS AL 100%**) |
-| Fase brief | Fases 4 a 13 ejecutadas activamente (`TASK-01..63` DONE) |
-| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Cámara Fullscreen Auto-Captura, Precisión Anatómica `U1` y Buscador In-App v2.3 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
+| Nivel | N3 — Producción Crítica (**Fases 4 a 14 Construcción: `TASK-01..67` COMPLETADAS AL 100%**) |
+| Fase brief | Fases 4 a 14 ejecutadas activamente (`TASK-01..67` DONE) |
+| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Multi-Proveedor Cloud Nano Banana/OpenRouter/OpenAI + Aislamiento Mano/Rostro + Auto-Captura Estabilizada v2.4 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
 | Lanzador real | [`03_Despliegue/iniciar_beauty_intelligence.bat`](03_Despliegue/iniciar_beauty_intelligence.bat) (local `:8000`) + **Cloud HTTPS Permanente:** `https://github.com/Egranados1127/beauty-intelligence` → Render Docker (`render.yaml`) |
-| SPEC.md | [`SPEC.md`](SPEC.md) (v2.3.0 — N3, `REQ-01..19`, `CU-01..20`) |
-| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..63` `done`: 63/63 tareas completas) |
+| SPEC.md | [`SPEC.md`](SPEC.md) (v2.4.0 — N3, `REQ-01..20`, `CU-01..20`) |
+| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..67` `done`: 67/67 tareas completas) |
 | CONTRATOS/ | [`CONTRATOS/`](CONTRATOS/) (OpenAPI 3.1, AsyncAPI CloudEvents, SQL 11 schemas FORCE RLS, 6 Vertical Manifests 2020-12, AI FinOps Quotas, BI `K1..K11`, Compliance CO) |
 | verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 93 pytest] activos; `exit_code=0`) |
 
@@ -58,3 +58,7 @@
   1. **Cámara Fullscreen + Guía Silueta + Auto-Captura MediaPipe (`StudioCameraOverlay.tsx`):** Visor `100dvh` con silueta de 5 dedos / óvalo facial que detecta el encuadre en vivo (`analyzeLiveFramingOnVideo`), cambia a verde y toma la foto automáticamente al estabilizar 2 frames (con disparo manual/galería alterno).
   2. **Precisión Anatómica Real (`visionEngine.ts`):** Cutícula en `0.45 * distalLen`, proporción ancho/alto real (`bedLen`/`bedWidth`), default `NATURAL + CORTO + LISO_GLOSS`, polígono completo de ceja 10 puntos con `multiply` sin trazos en la frente, pestañas finas proporcionales al ancho del ojo (`0.14..0.28 * eyeSpan`) y shaders de salón sin aplastar fotos completas.
   3. **Controles Directos de Tamaño & `Busca tu diseño` 100% In-App (`DesignFinderSheet.tsx` + `design_search.py`):** Eliminadas redirecciones externas a Pinterest/Google; búsqueda dual Openverse + Wikimedia + 10+ estilos editoriales SVG realistas + tags rápidos + `POST /api/v1/public/designs/import-url` anti-SSRF; Largo/Forma/Ajuste de tamaño visibles directo bajo el lienzo sin perder calibración ni sobrescribir `U1` cuando no existe `GEMINI_API_KEY`.
+- 2026-12-02 — **Multi-Proveedor Nano Banana / OpenRouter / OpenAI, Aislamiento Mano/Rostro y Auto-Captura Estabilizada v2.4 CERTIFICADO**:
+  1. **Enrutador Multi-Proveedor ZDR (`hd_tryon.py`):** Soporte nativo para `FAL_KEY` (`fal-ai/nano-banana-pro/edit`), `OPENROUTER_API_KEY` (`google/gemini-3.1-flash-image`), `OPENAI_API_KEY` (`gpt-image-1` con máscara RGBA) y `GEMINI_API_KEY` (`responseModalities: ["TEXT", "IMAGE"]`), permitiendo operar con cualquier proveedor sin depender de una cuenta de facturación bloqueada en Google Cloud.
+  2. **Aislamiento de Fotos Mano vs Rostro (`store.ts` + `StudioTab.tsx`):** `photosByGroup` separa `hand` (`NAIL_STUDIO`) y `face` (Cejas, Pestañas, Cabello, Barbería, Facial) con re-detección automática al cambiar entre verticales faciales.
+  3. **Auto-Captura Calibrada (`StudioCameraOverlay.tsx` + `visionEngine.ts`):** Warmup inicial `1.6s`, límites internos estrictos de silueta, validación de quietud entre frames (`< 0.025`) y conteo progresivo de 4 lecturas estables (`~1.4s`).

@@ -17,6 +17,7 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
   const streamRef = useRef<MediaStream | null>(null);
   const capturedRef = useRef(false);
   const stableHitsRef = useRef(0);
+  const lastCenterRef = useRef<{ x: number; y: number } | null>(null);
 
   const isNail = vertical === 'NAIL_STUDIO';
   const [facing, setFacing] = useState<'environment' | 'user'>(isNail ? 'environment' : 'user');
@@ -102,11 +103,13 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
     );
   }
 
-  // Bucle inteligente de guía y auto-captura MediaPipe cada 280ms
+  // Bucle inteligente de guía y auto-captura MediaPipe con warmup 1.6s y quietud real (4 lecturas estables)
   useEffect(() => {
     if (!open || cameraError) return;
     let timer: number | null = null;
     let active = true;
+    lastCenterRef.current = null;
+    stableHitsRef.current = 0;
 
     async function tick() {
       if (!active || capturedRef.current) return;
@@ -114,12 +117,34 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
       if (vid && vid.readyState >= 2 && autoCapture) {
         const res = await analyzeLiveFramingOnVideo(vertical, vid, facing === 'user');
         if (!active || capturedRef.current) return;
-        setHint(res.hint);
-        if (res.aligned) {
+
+        let isSteady = false;
+        if (res.aligned && res.center) {
+          if (lastCenterRef.current) {
+            const moveDist = Math.hypot(
+              res.center.x - lastCenterRef.current.x,
+              res.center.y - lastCenterRef.current.y
+            );
+            isSteady = moveDist < 0.025;
+          } else {
+            isSteady = true;
+          }
+          lastCenterRef.current = res.center;
+        } else {
+          lastCenterRef.current = null;
+        }
+
+        if (res.aligned && isSteady) {
           stableHitsRef.current += 1;
           setAligned(true);
-          setProgress(Math.min(100, stableHitsRef.current * 50));
-          if (stableHitsRef.current >= 2) {
+          const remaining = Math.max(1, 4 - stableHitsRef.current);
+          setHint(
+            stableHitsRef.current >= 4
+              ? '¡Capturando ahora!'
+              : `${res.hint} (${remaining})`
+          );
+          setProgress(Math.min(100, stableHitsRef.current * 25));
+          if (stableHitsRef.current >= 4) {
             triggerCapture();
             return;
           }
@@ -127,14 +152,16 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
           stableHitsRef.current = 0;
           setAligned(false);
           setProgress(0);
+          setHint(res.aligned ? 'Mantén la mano o rostro más quieto...' : res.hint);
         }
       }
       if (active && !capturedRef.current) {
-        timer = window.setTimeout(tick, 300);
+        timer = window.setTimeout(tick, 350);
       }
     }
 
-    timer = window.setTimeout(tick, 700);
+    // Espera 1.6s iniciales antes de empezar auto-captura para dejar acomodar el teléfono
+    timer = window.setTimeout(tick, 1600);
     return () => {
       active = false;
       if (timer) clearTimeout(timer);

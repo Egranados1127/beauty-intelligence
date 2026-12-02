@@ -441,11 +441,23 @@ def test_dist_bundle_mediapipe_assets_and_whatsapp_zero_redirect(isolated_client
     assert hand_model.exists() and wasm_bin.exists()
 
 
-def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient):
+def test_design_search_and_hd_tryon_finops_privacy(isolated_client: TestClient, monkeypatch: pytest.MonkeyPatch):
     import base64
     import io
     from PIL import Image
+    from src.pilot_api.hd_tryon import detect_configured_hd_provider
     from src.pilot_api.store import get_saas_store
+
+    # Verificar detección automática multi-proveedor (fal.ai Nano Banana / OpenRouter / OpenAI / Gemini)
+    for var in ("FAL_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert detect_configured_hd_provider() is None
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+    assert detect_configured_hd_provider() == ("openrouter-nano-banana", "or-test-key")
+    monkeypatch.setenv("FAL_KEY", "fal-test-key")
+    assert detect_configured_hd_provider() == ("fal-nano-banana", "fal-test-key")
+    for var in ("FAL_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
 
     slug = "deicy-yuliana"
 

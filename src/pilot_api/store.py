@@ -27,7 +27,7 @@ from src.ai_engine.finops.credit_ledger import AICreditLedger, PublicTryOnAntiAb
 from src.ai_engine.privacy.consent_manager import ConsentRecord, LiteLLMZeroDataRetentionRouter
 from src.ai_engine.privacy.exif_stripper import ImagePrivacySanitizer, ImageRetentionTier
 from src.ai_engine.visual.colorimetry import ColorimetryEngine
-from src.pilot_api.hd_tryon import run_hd_tryon_pipeline
+from src.pilot_api.hd_tryon import detect_configured_hd_provider, run_hd_tryon_pipeline
 from src.booking_ops.domain.availability import MultiResourceAvailabilitySolver, ProfessionalProfile
 from src.booking_ops.domain.biosafety import BiosafetyGate
 from src.booking_ops.domain.models import (
@@ -680,7 +680,8 @@ class MultiTenantStudioStore:
                 k: v for k, v in LOOK_ALTERNATIVES_CATALOG.items() if k in active
             },
             "upcoming_days": self._build_upcoming_days(14),
-            "hd_cloud_enabled": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+            "hd_cloud_enabled": detect_configured_hd_provider() is not None,
+            "hd_provider": (detect_configured_hd_provider() or (None, None))[0],
             "share_info": {
                 "path": f"/s/{tenant['slug']}",
                 "lan_ip": detect_lan_ip(),
