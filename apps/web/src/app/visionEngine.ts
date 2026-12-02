@@ -207,12 +207,10 @@ export function defaultAnchorsForVertical(vertical: VerticalCode): DetectedAncho
 }
 
 function projectCoverPoint(nx: number, ny: number, srcW: number, srcH: number): { x: number; y: number } {
-  const scale = Math.max(CANVAS_W / srcW, CANVAS_H / srcH);
-  const dx = (CANVAS_W - srcW * scale) / 2;
-  const dy = (CANVAS_H - srcH * scale) / 2;
+  // Proyección fiel 1:1 a las dimensiones exactas de la foto original (cero recorte forzado)
   return {
-    x: nx * srcW * scale + dx,
-    y: ny * srcH * scale + dy,
+    x: nx * srcW,
+    y: ny * srcH,
   };
 }
 
@@ -304,9 +302,9 @@ export async function detectLandmarksOnPhoto(
         const baseScale = bedLen / 24;
         return {
           name,
-          x: clamp(nx, 24, CANVAS_W - 24),
-          y: clamp(ny, 24, CANVAS_H - 24),
-          scale: clamp(baseScale, 0.52, 1.48),
+          x: clamp(nx, 8, w - 8),
+          y: clamp(ny, 8, h - 8),
+          scale: clamp(baseScale, 0.52, 1.85),
           angle,
           bedLen,
           bedWidth,
@@ -417,14 +415,11 @@ export async function detectLandmarksOnPhoto(
         mCtx.putImageData(imgData, 0, 0);
 
         hairMaskCanvas = document.createElement('canvas');
-        hairMaskCanvas.width = CANVAS_W;
-        hairMaskCanvas.height = CANVAS_H;
+        hairMaskCanvas.width = photoCanvas.width;
+        hairMaskCanvas.height = photoCanvas.height;
         const hCtx = hairMaskCanvas.getContext('2d')!;
-        const scale = Math.max(CANVAS_W / mw, CANVAS_H / mh);
-        const dx = (CANVAS_W - mw * scale) / 2;
-        const dy = (CANVAS_H - mh * scale) / 2;
         hCtx.filter = 'blur(2px)';
-        hCtx.drawImage(rawMask, dx, dy, mw * scale, mh * scale);
+        hCtx.drawImage(rawMask, 0, 0, photoCanvas.width, photoCanvas.height);
         segRes.close?.();
       }
       return {
@@ -444,17 +439,77 @@ export async function detectLandmarksOnPhoto(
  * Evaluador en vivo de encuadre para Cámara Fullscreen con Auto-Captura MediaPipe.
  * Reutiliza los modelos cargados con un lienzo compacto sin saturar CPU móvil.
  */
+/**
+ * Calcula nitidez/enfoque real en la región central usando varianza del operador Laplaciano (<2ms).
+ */
+function computeLaplacianSharpness(ctx: CanvasRenderingContext2D, w: number, h: number): number {
+  const x0 = Math.floor(w * 0.25);
+  const y0 = Math.floor(h * 0.25);
+  const cw = Math.max(32, Math.floor(w * 0.5));
+  const ch = Math.max(32, Math.floor(h * 0.5));
+  const { data } = ctx.getImageData(x0, y0, cw, ch);
+  const lum = (px: number) => 0.299 * data[px] + 0.587 * data[px + 1] + 0.114 * data[px + 2];
+  let sum = 0;
+  let sumSq = 0;
+  let count = 0;
+  for (let y = 2; y < ch - 2; y += 2) {
+    for (let x = 2; x < cw - 2; x += 2) {
+      const idx = (y * cw + x) * 4;
+      const lap =
+        4 * lum(idx) -
+        lum(idx - 4) -
+        lum(idx + 4) -
+        lum(idx - cw * 4) -
+        lum(idx + cw * 4);
+      sum += lap;
+      sumSq += lap * lap;
+      count += 1;
+    }
+  }
+  if (!count) return 0;
+  const mean = sum / count;
+  return sumSq / count - mean * mean;
+}
+
+/**
+ * Evaluador de Enfoque Real + Encuadre para Auto-Captura Profesional sin siluetas rígidas.
+ */
 export async function analyzeLiveFramingOnVideo(
   vertical: VerticalCode,
   videoEl: HTMLVideoElement,
   mirrored = false
-): Promise<{ aligned: boolean; hint: string; center?: { x: number; y: number } }> {
+): Promise<{ aligned: boolean; sharp: boolean; sharpness: number; hint: string; center?: { x: number; y: number } }> {
   if (!videoEl.videoWidth || !videoEl.videoHeight) {
-    return { aligned: false, hint: 'Iniciando cámara...' };
+    return { aligned: false, sharp: false, sharpness: 0, hint: 'Iniciando cámara...' };
   }
+
+  const w = 360;
+  const h = Math.max(200, Math.round((videoEl.videoHeight / videoEl.videoWidth) * w));
+  const frame = document.createElement('canvas');
+  frame.width = w;
+  frame.height = h;
+  const fCtx = frame.getContext('2d')!;
+  if (mirrored) {
+    fCtx.translate(w, 0);
+    fCtx.scale(-1, 1);
+  }
+  fCtx.drawImage(videoEl, 0, 0, w, h);
+
+  const sharpness = Math.round(computeLaplacianSharpness(fCtx, w, h));
+  const isSharp = sharpness >= 120;
+
+  if (!isSharp) {
+    return {
+      aligned: false,
+      sharp: false,
+      sharpness,
+      hint: 'Enfocando imagen... mantén firme y con buena luz',
+    };
+  }
+
   const nav: any = typeof navigator !== 'undefined' ? navigator : {};
-  if (Number(nav.deviceMemory || 4) <= 2.2) {
-    return { aligned: false, hint: 'Alinea dentro de la guía y toca capturar' };
+  if (Number(nav.deviceMemory || 4) <= 2.0) {
+    return { aligned: true, sharp: true, sharpness, hint: '¡Enfoque nítido! Capturando...', center: { x: 0.5, y: 0.5 } };
   }
 
   try {
@@ -462,117 +517,91 @@ export async function analyzeLiveFramingOnVideo(
     const { FilesetResolver, HandLandmarker, FaceLandmarker } = mp;
     const vision = await FilesetResolver.forVisionTasks('/static/mediapipe/wasm');
 
-    const w = 360;
-    const h = Math.max(200, Math.round((videoEl.videoHeight / videoEl.videoWidth) * w));
-    const frame = document.createElement('canvas');
-    frame.width = w;
-    frame.height = h;
-    const fCtx = frame.getContext('2d')!;
-    if (mirrored) {
-      fCtx.translate(w, 0);
-      fCtx.scale(-1, 1);
-    }
-    fCtx.drawImage(videoEl, 0, 0, w, h);
-
     if (vertical === 'NAIL_STUDIO') {
       if (!handLandmarkerInst) {
         handLandmarkerInst = await HandLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'GPU' },
           runningMode: 'IMAGE',
           numHands: 1,
-          minHandDetectionConfidence: 0.55,
+          minHandDetectionConfidence: 0.5,
         }).catch(() =>
           HandLandmarker.createFromOptions(vision, {
             baseOptions: { modelAssetPath: '/static/mediapipe/models/hand_landmarker.task', delegate: 'CPU' },
             runningMode: 'IMAGE',
             numHands: 1,
-            minHandDetectionConfidence: 0.55,
+            minHandDetectionConfidence: 0.5,
           })
         );
       }
       const res = handLandmarkerInst.detect(frame);
       const lm = res?.landmarks?.[0];
       if (!lm || lm.length < 21) {
-        return { aligned: false, hint: 'Coloca tu mano dentro de la silueta de 5 dedos' };
+        return { aligned: false, sharp: isSharp, sharpness, hint: 'Acerca tus dedos al centro del visor' };
       }
-      const keyPts = [0, 4, 8, 12, 16, 20].map((idx) => lm[idx]);
-      // Todos los dedos dentro de la zona central de la silueta (no en los bordes extremos)
-      const insideSilhouette = keyPts.every(
-        (p: any) => p.x >= 0.16 && p.x <= 0.84 && p.y >= 0.14 && p.y <= 0.88
-      );
+      const tipsInside = [4, 8, 12, 16, 20].filter((i) => {
+        const p = lm[i];
+        return p.x >= 0.08 && p.x <= 0.92 && p.y >= 0.08 && p.y <= 0.92;
+      }).length;
       const palmSpan = Math.hypot(lm[5].x - lm[17].x, lm[5].y - lm[17].y);
-      const fingersOpen = lm[8].y < lm[5].y && lm[12].y < lm[9].y && lm[16].y < lm[13].y;
-      if (!insideSilhouette) {
-        return { aligned: false, hint: 'Centra todos tus dedos dentro de la silueta' };
-      }
-      if (!fingersOpen) {
-        return { aligned: false, hint: 'Extiende suavemente los dedos hacia arriba' };
+      if (tipsInside < 3) {
+        return { aligned: false, sharp: isSharp, sharpness, hint: 'Centra tus dedos dentro del marco' };
       }
       if (palmSpan < 0.16) {
-        return { aligned: false, hint: 'Acerca un poco más la mano a la cámara' };
-      }
-      if (palmSpan > 0.48) {
-        return { aligned: false, hint: 'Aleja un poco la mano para ver los 5 dedos' };
+        return { aligned: false, sharp: isSharp, sharpness, hint: 'Acerca un poco más para ver el detalle' };
       }
       return {
         aligned: true,
-        hint: '¡Mano bien ubicada! No te muevas...',
+        sharp: true,
+        sharpness,
+        hint: '¡Enfoque perfecto! Mantén quieto...',
         center: { x: lm[9].x, y: lm[9].y },
       };
     }
 
-    // Verticales faciales (Cejas, Pestañas, Cabello, Barbería, Facial)
     if (!faceLandmarkerInst) {
       faceLandmarkerInst = await FaceLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'GPU' },
         runningMode: 'IMAGE',
         numFaces: 1,
-        minFaceDetectionConfidence: 0.55,
+        minFaceDetectionConfidence: 0.5,
       }).catch(() =>
         FaceLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: '/static/mediapipe/models/face_landmarker.task', delegate: 'CPU' },
           runningMode: 'IMAGE',
           numFaces: 1,
-          minFaceDetectionConfidence: 0.55,
+          minFaceDetectionConfidence: 0.5,
         })
       );
     }
     const res = faceLandmarkerInst.detect(frame);
     const lm = res?.faceLandmarks?.[0];
     if (!lm || lm.length < 400) {
-      return { aligned: false, hint: 'Ubica tu rostro dentro del óvalo con buena luz' };
+      return { aligned: false, sharp: isSharp, sharpness, hint: 'Centra tu rostro frente a la cámara' };
     }
     const nose = lm[1];
-    const forehead = lm[10];
     const leftEye = lm[33];
     const rightEye = lm[263];
     const eyeSpan = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
     const tilt = Math.abs(rightEye.y - leftEye.y);
-    const centered =
-      nose.x >= 0.34 &&
-      nose.x <= 0.66 &&
-      nose.y >= 0.32 &&
-      nose.y <= 0.68 &&
-      forehead.y >= 0.10;
+    const centered = nose.x >= 0.28 && nose.x <= 0.72 && nose.y >= 0.25 && nose.y <= 0.75;
     if (!centered) {
-      return { aligned: false, hint: 'Centra tu rostro y frente dentro del óvalo' };
+      return { aligned: false, sharp: isSharp, sharpness, hint: 'Centra tu rostro en el visor' };
     }
     if (eyeSpan < 0.18) {
-      return { aligned: false, hint: 'Acércate un poco más a la cámara' };
+      return { aligned: false, sharp: isSharp, sharpness, hint: 'Acércate un poco para mejor detalle' };
     }
-    if (eyeSpan > 0.44) {
-      return { aligned: false, hint: 'Aléjate un poco para no cortar el rostro' };
-    }
-    if (tilt > 0.055) {
-      return { aligned: false, hint: 'Mantén la cabeza recta mirando al frente' };
+    if (tilt > 0.065) {
+      return { aligned: false, sharp: isSharp, sharpness, hint: 'Mantén la cabeza recta' };
     }
     return {
       aligned: true,
-      hint: '¡Rostro perfecto! No te muevas...',
+      sharp: true,
+      sharpness,
+      hint: '¡Enfoque perfecto! Mantén quieto...',
       center: { x: nose.x, y: nose.y },
     };
   } catch {
-    return { aligned: false, hint: 'Alinea dentro de la guía y toca capturar' };
+    return { aligned: isSharp, sharp: isSharp, sharpness, hint: 'Enfoca y toca capturar' };
   }
 }
 
@@ -1023,6 +1052,8 @@ export class BeforeAfterStudioRenderer {
   private beforeBuf: HTMLCanvasElement;
   private afterBuf: HTMLCanvasElement;
   private hdOverrideImg: HTMLCanvasElement | null = null;
+  private bufW = CANVAS_W;
+  private bufH = CANVAS_H;
 
   constructor() {
     this.beforeBuf = document.createElement('canvas');
@@ -1037,16 +1068,18 @@ export class BeforeAfterStudioRenderer {
     this.hdOverrideImg = imgCanvas;
   }
 
+  public getBufferSize(): { width: number; height: number } {
+    return { width: this.bufW, height: this.bufH };
+  }
+
   private drawSourceBase(
     ctx: CanvasRenderingContext2D,
     vertical: VerticalCode,
     userCanvas: HTMLCanvasElement | null
   ) {
     if (userCanvas) {
-      const scale = Math.max(CANVAS_W / userCanvas.width, CANVAS_H / userCanvas.height);
-      const dx = (CANVAS_W - userCanvas.width * scale) / 2;
-      const dy = (CANVAS_H - userCanvas.height * scale) / 2;
-      ctx.drawImage(userCanvas, dx, dy, userCanvas.width * scale, userCanvas.height * scale);
+      // Mantiene proporción 100% exacta de la foto del usuario (sin recortes ni aplastamiento)
+      ctx.drawImage(userCanvas, 0, 0, this.bufW, this.bufH);
       return;
     }
     if (vertical === 'NAIL_STUDIO') {
@@ -1064,118 +1097,128 @@ export class BeforeAfterStudioRenderer {
     anchors: DetectedAnchors,
     params: AllDesignParams
   ) {
+    const nextW = userCanvas ? userCanvas.width : CANVAS_W;
+    const nextH = userCanvas ? userCanvas.height : CANVAS_H;
+    this.bufW = nextW;
+    this.bufH = nextH;
+
+    if (this.beforeBuf.width !== nextW || this.beforeBuf.height !== nextH) {
+      this.beforeBuf.width = nextW;
+      this.beforeBuf.height = nextH;
+      this.afterBuf.width = nextW;
+      this.afterBuf.height = nextH;
+    }
+
     const bCtx = this.beforeBuf.getContext('2d')!;
     const aCtx = this.afterBuf.getContext('2d')!;
 
-    bCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    bCtx.clearRect(0, 0, nextW, nextH);
     this.drawSourceBase(bCtx, vertical, userCanvas);
 
-    aCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    if (this.hdOverrideImg && userCanvas) {
-      this.drawSourceBase(aCtx, vertical, this.hdOverrideImg);
+    aCtx.clearRect(0, 0, nextW, nextH);
+    if (userCanvas) {
+      // AI-First: sobre fotos reales nunca dibujamos stickers 2D de fantasía; solo mostramos foto limpia o resultado Cloud IA
+      if (this.hdOverrideImg) {
+        aCtx.drawImage(this.hdOverrideImg, 0, 0, nextW, nextH);
+      } else {
+        this.drawSourceBase(aCtx, vertical, userCanvas);
+      }
       return;
     }
 
-    this.drawSourceBase(aCtx, vertical, userCanvas);
-
-    const hasReal = Boolean(userCanvas);
+    this.drawSourceBase(aCtx, vertical, null);
     if (vertical === 'NAIL_STUDIO') {
       anchors.nails.forEach((n) => {
-        renderRealisticNailOnCtx(aCtx, n, anchors.globalScale, params.nail, hasReal);
+        renderRealisticNailOnCtx(aCtx, n, anchors.globalScale, params.nail, false);
       });
     } else if (vertical === 'BROW_STUDIO') {
       drawBrowOverlay(aCtx, anchors, params.brow);
     } else if (vertical === 'LASH_STUDIO') {
       drawLashOverlay(aCtx, anchors, params.lash);
     } else if (vertical === 'HAIR_STUDIO') {
-      drawHairColorLayer(aCtx, anchors, params.hair, hasReal);
+      drawHairColorLayer(aCtx, anchors, params.hair, false);
     }
   }
 
   /**
-   * Dibuja Split Antes/Después a 60fps en el canvas visible y superpone guías táctiles
-   * ÚNICAMENTE si el usuario está interactuando (nunca contamina afterBuf ni exportAfterSnapshot).
+   * Dibuja Split Antes/Después + Zoom de detalle (1x–3x) y Paneo sobre la foto real.
    */
   public compositeSplit(
     targetCanvas: HTMLCanvasElement,
     splitPct: number,
-    activeGuideAnchor: NailAnchor | null = null,
-    params?: NailDesignParams
+    _activeGuideAnchor: NailAnchor | null = null,
+    _params?: NailDesignParams,
+    zoom = 1,
+    panX = 0.5,
+    panY = 0.5
   ) {
-    if (targetCanvas.width !== CANVAS_W || targetCanvas.height !== CANVAS_H) {
-      targetCanvas.width = CANVAS_W;
-      targetCanvas.height = CANVAS_H;
+    const w = this.bufW;
+    const h = this.bufH;
+    if (targetCanvas.width !== w || targetCanvas.height !== h) {
+      targetCanvas.width = w;
+      targetCanvas.height = h;
     }
     const ctx = targetCanvas.getContext('2d');
     if (!ctx) return;
 
-    const splitX = Math.round((clamp(splitPct, 0, 100) / 100) * CANVAS_W);
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.drawImage(this.beforeBuf, 0, 0);
+    const z = clamp(zoom, 1, 3.5);
+    const cropW = w / z;
+    const cropH = h / z;
+    const sx = clamp(panX * w - cropW / 2, 0, Math.max(0, w - cropW));
+    const sy = clamp(panY * h - cropH / 2, 0, Math.max(0, h - cropH));
+
+    const splitX = Math.round((clamp(splitPct, 0, 100) / 100) * w);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.beforeBuf, sx, sy, cropW, cropH, 0, 0, w, h);
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(splitX, 0, CANVAS_W - splitX, CANVAS_H);
+    ctx.rect(splitX, 0, w - splitX, h);
     ctx.clip();
-    ctx.drawImage(this.afterBuf, 0, 0);
+    ctx.drawImage(this.afterBuf, sx, sy, cropW, cropH, 0, 0, w, h);
     ctx.restore();
-
-    // Guía sutil únicamente mientras arrastra activamente el dedo
-    if (activeGuideAnchor && params) {
-      const { w, h } = getNailDimensions(activeGuideAnchor, 1.0, params);
-      ctx.save();
-      ctx.translate(activeGuideAnchor.x, activeGuideAnchor.y);
-      ctx.rotate(activeGuideAnchor.angle);
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([4, 3]);
-      traceNailPath(ctx, params.shape, w + 2.5, h + 2.5);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     if (splitPct > 2 && splitPct < 98) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = Math.max(2, w * 0.003);
       ctx.beginPath();
       ctx.moveTo(splitX, 0);
-      ctx.lineTo(splitX, CANVAS_H);
+      ctx.lineTo(splitX, h);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      const radius = Math.max(15, w * 0.025);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
       ctx.shadowColor = 'rgba(0,0,0,0.22)';
       ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(splitX, CANVAS_H * 0.5, 16, 0, Math.PI * 2);
+      ctx.arc(splitX, h * 0.5, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.fillStyle = '#1F1A18';
-      ctx.font = '600 12px sans-serif';
+      ctx.font = `600 ${Math.round(radius * 0.75)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⇄', splitX, CANVAS_H * 0.5 + 0.5);
+      ctx.fillText('⇄', splitX, h * 0.5 + 0.5);
       ctx.restore();
     }
   }
 
-  /** Exporta 100% limpio el snapshot después del diseño (cero borde punteado ni divisores) */
   public exportAfterSnapshot(): string {
-    return this.afterBuf.toDataURL('image/jpeg', 0.88);
+    return this.afterBuf.toDataURL('image/jpeg', 0.9);
   }
 
-  /** Genera máscara binaria PNG exacta de las zonas detectadas por MediaPipe para enviar a /tryon-hd */
   public exportBinaryMaskBase64(
     vertical: VerticalCode,
     anchors: DetectedAnchors,
     params: AllDesignParams
   ): string {
     const mCanvas = document.createElement('canvas');
-    mCanvas.width = CANVAS_W;
-    mCanvas.height = CANVAS_H;
+    mCanvas.width = this.bufW;
+    mCanvas.height = this.bufH;
     const ctx = mCanvas.getContext('2d')!;
     ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(0, 0, this.bufW, this.bufH);
 
     if (vertical === 'NAIL_STUDIO') {
       anchors.nails.forEach((n) => {
@@ -1198,11 +1241,11 @@ export class BeforeAfterStudioRenderer {
         ctx.fill();
       });
     } else if (vertical === 'HAIR_STUDIO' && anchors.hairMaskCanvas) {
-      ctx.drawImage(anchors.hairMaskCanvas, 0, 0);
+      ctx.drawImage(anchors.hairMaskCanvas, 0, 0, this.bufW, this.bufH);
     } else {
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.ellipse(CANVAS_W * 0.5, CANVAS_H * 0.38, 120, 45, 0, 0, Math.PI * 2);
+      ctx.ellipse(this.bufW * 0.5, this.bufH * 0.38, this.bufW * 0.16, this.bufH * 0.08, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     return mCanvas.toDataURL('image/png');

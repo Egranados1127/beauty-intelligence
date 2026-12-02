@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from src.pilot_api.design_search import (
     fetch_verified_image_bytes,
+    generate_ai_designs_for_vertical,
     import_design_image_from_url,
     search_designs_for_vertical,
 )
@@ -344,9 +345,20 @@ async def public_designs_image_proxy(url: str):
     )
 
 
+class GenerateAiDesignsPayload(BaseModel):
+    vertical_code: str = Field(default="NAIL_STUDIO")
+    theme: str = Field(default="", max_length=120)
+    count: int = Field(default=4, ge=1, le=4)
+
+
 @router.post("/public/designs/import-url")
 async def public_designs_import_url(payload: ImportDesignUrlPayload):
     return import_design_image_from_url(payload.url)
+
+
+@router.post("/public/designs/generate-ai")
+async def public_designs_generate_ai(payload: GenerateAiDesignsPayload):
+    return generate_ai_designs_for_vertical(payload.vertical_code, payload.theme, payload.count)
 
 
 @router.post("/public/tenants/{slug}/tryon-hd")

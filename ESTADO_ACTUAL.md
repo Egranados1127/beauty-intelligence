@@ -6,12 +6,12 @@
 |---|---|
 | Proyecto | BEAUTY INTELLIGENCE — SaaS multimódulo, multiempresa, multisucursal, multivertical |
 | Mercado inicial | Colombia (COP, America/Bogota) |
-| Nivel | N3 — Producción Crítica (**Fases 4 a 14 Construcción: `TASK-01..67` COMPLETADAS AL 100%**) |
-| Fase brief | Fases 4 a 14 ejecutadas activamente (`TASK-01..67` DONE) |
-| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Multi-Proveedor Cloud Nano Banana/OpenRouter/OpenAI + Aislamiento Mano/Rostro + Auto-Captura Estabilizada v2.4 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
+| Nivel | N3 — Producción Crítica (**Fases 4 a 15 Construcción: `TASK-01..72` COMPLETADAS AL 100%**) |
+| Fase brief | Fases 4 a 15 ejecutadas activamente (`TASK-01..72` DONE) |
+| Gate actual | **Gate 0 (`SDD-0`) `🟢 APROBADA`** + **Estudio 100% AI-First v3.0 (`5/5 static`, `23/23 contracts`, `37/37 unit` [93 pytest] + Playwright `360x800` + Docker OK)** |
 | Lanzador real | [`03_Despliegue/iniciar_beauty_intelligence.bat`](03_Despliegue/iniciar_beauty_intelligence.bat) (local `:8000`) + **Cloud HTTPS Permanente:** `https://github.com/Egranados1127/beauty-intelligence` → Render Docker (`render.yaml`) |
-| SPEC.md | [`SPEC.md`](SPEC.md) (v2.4.0 — N3, `REQ-01..20`, `CU-01..20`) |
-| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..67` `done`: 67/67 tareas completas) |
+| SPEC.md | [`SPEC.md`](SPEC.md) (v3.0.0 — N3, `REQ-01..21`, `CU-01..22`) |
+| TAREAS.md | [`TAREAS.md`](TAREAS.md) (`TASK-01..72` `done`: 72/72 tareas completas) |
 | CONTRATOS/ | [`CONTRATOS/`](CONTRATOS/) (OpenAPI 3.1, AsyncAPI CloudEvents, SQL 11 schemas FORCE RLS, 6 Vertical Manifests 2020-12, AI FinOps Quotas, BI `K1..K11`, Compliance CO) |
 | verificar.py | [`verificar.py`](verificar.py) (`--stage static` [5/5], `--stage contracts` [23/23], `--stage unit` [37/37, 93 pytest] activos; `exit_code=0`) |
 
@@ -62,3 +62,8 @@
   1. **Enrutador Multi-Proveedor ZDR (`hd_tryon.py`):** Soporte nativo para `FAL_KEY` (`fal-ai/nano-banana-pro/edit`), `OPENROUTER_API_KEY` (`google/gemini-3.1-flash-image`), `OPENAI_API_KEY` (`gpt-image-1` con máscara RGBA) y `GEMINI_API_KEY` (`responseModalities: ["TEXT", "IMAGE"]`), permitiendo operar con cualquier proveedor sin depender de una cuenta de facturación bloqueada en Google Cloud.
   2. **Aislamiento de Fotos Mano vs Rostro (`store.ts` + `StudioTab.tsx`):** `photosByGroup` separa `hand` (`NAIL_STUDIO`) y `face` (Cejas, Pestañas, Cabello, Barbería, Facial) con re-detección automática al cambiar entre verticales faciales.
   3. **Auto-Captura Calibrada (`StudioCameraOverlay.tsx` + `visionEngine.ts`):** Warmup inicial `1.6s`, límites internos estrictos de silueta, validación de quietud entre frames (`< 0.025`) y conteo progresivo de 4 lecturas estables (`~1.4s`).
+- 2026-12-02 — **Estudio 100% AI-First v3.0 (Foto Original + Zoom, Enfoque Laplaciano, Alimentador IA de Diseños y Nano Banana 2-Etapas) CERTIFICADO**:
+  1. **Respeto exacto a foto original + Zoom (`visionEngine.ts` + `StudioTab.tsx`):** Eliminados stickers/overlays 2D locales sobre fotos reales; relación de aspecto `1:1` fiel a la foto original (`maxDim = 1080`) + zoom táctil `1x/2x/3x` con paneo libre.
+  2. **Cámara con enfoque Laplaciano real (`StudioCameraOverlay.tsx`):** Reemplazada la silueta punteada rígida por visor de esquinas limpio; evalúa nitidez real (`computeLaplacianSharpness >= 120`) + quietud y captura automáticamente al enfocar.
+  3. **Galería Nutrida (24+ Uñas) + Alimentador IA (`design_search.py` + `DesignFinderSheet.tsx`):** Botón `✨ Alimentar con 4 diseños nuevos de IA` (`POST /designs/generate-ai` vía `fal-ai/flux/schnell` con persistencia en librería).
+  4. **Nano Banana 2-Etapas anti-reemplazo (`hd_tryon.py`):** Etapa 1 (`openrouter/router/vision`) extrae descripción fiel de la referencia; Etapa 2 (`fal-ai/nano-banana-pro/edit`) edita **únicamente la foto del usuario** con `aspect_ratio` bloqueado, eliminando confusión o sustitución de encuadre.

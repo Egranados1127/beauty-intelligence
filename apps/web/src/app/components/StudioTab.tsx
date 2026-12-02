@@ -74,8 +74,12 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
   const [privacyAction, setPrivacyAction] = useState<null | 'camera' | 'upload' | 'hd'>(null);
   const [consentPhoto, setConsentPhoto] = useState(false);
   const [consentDelete, setConsentDelete] = useState(false);
+  const [hasConsentedSession, setHasConsentedSession] = useState(false);
   const [analyzingAi, setAnalyzingAi] = useState(false);
   const [renderingHd, setRenderingHd] = useState(false);
+  const [zoom, setZoom] = useState<1 | 2 | 3>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
 
   if (!rendererRef.current) {
     rendererRef.current = new BeforeAfterStudioRenderer();
@@ -137,18 +141,17 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     };
   }, [activeVertical, userPhotoCanvas]);
 
-  // Actualizar buffers Antes / Después (sin bordes punteados UI)
+  // Actualizar buffers Antes / Después (AI-First: respeta proporción exacta de foto original)
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer || !canvasRef.current) return;
     if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
     renderer.setHdOverrideImage(hdRenderedCanvas);
     renderer.updateBuffers(activeVertical, userPhotoCanvas, anchors, visualParams);
-    const activeAnchor = selectedNailIdx >= 0 ? anchors.nails[selectedNailIdx] : null;
-    renderer.compositeSplit(canvasRef.current, splitPct, activeAnchor, visualParams.nail);
+    renderer.compositeSplit(canvasRef.current, splitPct, null, visualParams.nail, zoom, pan.x, pan.y);
   }, [activeVertical, userPhotoCanvas, anchors, visualParams, hdRenderedCanvas]);
 
-  // Compositor 60fps cuando el usuario mueve Split o arrastra uña
+  // Compositor 60fps cuando el usuario mueve Split o Zoom/Paneo
   useEffect(() => {
     const renderer = rendererRef.current;
     const target = canvasRef.current;
@@ -156,13 +159,12 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
     if (activeVertical === 'BARBER_STUDIO' || activeVertical === 'SKIN_STUDIO') return;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
-      const activeAnchor = selectedNailIdx >= 0 ? anchors.nails[selectedNailIdx] : null;
-      renderer.compositeSplit(target, splitPct, activeAnchor, visualParams.nail);
+      renderer.compositeSplit(target, splitPct, null, visualParams.nail, zoom, pan.x, pan.y);
     });
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [splitPct, selectedNailIdx, anchors, activeVertical]);
+  }, [splitPct, zoom, pan, anchors, activeVertical]);
 
   useEffect(() => () => stopCamera(), []);
 
@@ -171,9 +173,10 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
   }
 
   function requestPrivacy(action: 'camera' | 'upload' | 'hd') {
-    if ((action === 'camera' || action === 'upload') && userPhotoCanvas) {
+    if (hasConsentedSession || ((action === 'camera' || action === 'upload') && userPhotoCanvas)) {
       if (action === 'camera') setCameraActive(true);
-      else photoInputRef.current?.click();
+      else if (action === 'upload') photoInputRef.current?.click();
+      else if (action === 'hd') runCloudHdRender();
       return;
     }
     setConsentPhoto(false);
@@ -186,6 +189,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       onToast('Marca ambas casillas para continuar.');
       return;
     }
+    setHasConsentedSession(true);
     const act = privacyAction;
     setPrivacyAction(null);
     if (act === 'camera') setCameraActive(true);
@@ -195,15 +199,19 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
   async function processPhotoBlob(blob: Blob) {
     setAnalyzingAi(true);
-    store.setAiStatusText('Analizando rasgos en tu foto...');
+    store.setAiStatusText('Analizando foto en alta definición...');
     try {
-      const { canvas, dataUrl } = await downscaleImageFile(blob, 960);
+      const { canvas, dataUrl } = await downscaleImageFile(blob, 1080);
+      setZoom(1);
+      setPan({ x: 0.5, y: 0.5 });
       store.setUserPhoto(canvas, dataUrl);
       store.setSplitPct(14);
       const detection = await detectLandmarksOnPhoto(activeVertical, canvas);
       store.setAnchorsForVertical(activeVertical, detection.anchors);
-      store.setAiStatusText(detection.methodLabel);
-      onToast(detection.methodLabel);
+      store.setAiStatusText(
+        detection.detected ? `${detection.methodLabel} · Elige diseño y aplica con IA` : 'Foto lista · Elige diseño y aplica con IA'
+      );
+      onToast('Foto lista · Elige tu diseño o color y toca Aplicar con IA');
     } catch {
       onToast('No pudimos procesar la foto.');
     } finally {
@@ -213,7 +221,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
 
   async function runCloudHdRender() {
     if (!userPhotoDataUrl) {
-      onToast('Primero toma o sube una foto tuya para generar vista HD.');
+      onToast('Primero toma o sube una foto tuya.');
       return;
     }
     const renderer = rendererRef.current;
@@ -230,6 +238,7 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
           design_name: brief.name,
           target_hex: brief.hex,
           shape: nail.shape,
+          length: nail.length,
           finish: 'gloss',
         },
         consent: {
@@ -241,77 +250,67 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
       if (res.status === 'CLOUD_HD_SUCCEEDED' && res.rendered_image_data_url) {
         const blobRes = await fetch(res.rendered_image_data_url);
         const blob = await blobRes.blob();
-        const hd = await downscaleImageFile(blob, 960);
-        store.setHdRenderedCanvas(hd.canvas, 'Vista IA Cloud Generativa');
-        store.setSplitPct(15);
-        onToast('Vista Fotorealista IA Cloud generada');
+        const hd = await downscaleImageFile(blob, 1200);
+        store.setHdRenderedCanvas(hd.canvas, 'Diseño aplicado con IA Real');
+        store.setSplitPct(18);
+        onToast('¡Diseño aplicado sobre tu foto real! Usa 🔍 para ver el detalle');
       } else {
-        // Nunca sobrescribir el render U1 si no hay clave Cloud activa
         store.setHdRenderedCanvas(null, null);
-        onToast('Vista en vivo U1 conservada. Agrega GEMINI_API_KEY en el servidor para Cloud IA.');
+        onToast(res.fallback_reason || 'Configura FAL_KEY en Render para IA Generativa Cloud.');
       }
     } catch (err: any) {
-      onToast(err.message || 'No pudimos generar la vista HD.');
+      onToast(err.message || 'No pudimos generar el diseño IA ahora.');
     } finally {
       setRenderingHd(false);
     }
   }
 
-  // Interacción táctil directa sobre canvas: arrastra la línea Split (⇄) o ajusta una uña si toca el dedo
+  // Interacción táctil: arrastrar línea Split (⇄) o hacer paneo cuando hay Zoom > 1x
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || !rendererRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
-    const cx = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-    const cy = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+    const { width: bw } = rendererRef.current.getBufferSize();
+    const cx = ((e.clientX - rect.left) / rect.width) * bw;
 
-    const splitX = (splitPct / 100) * CANVAS_W;
-    if (Math.abs(cx - splitX) < 30) {
+    const splitX = (splitPct / 100) * bw;
+    if (Math.abs(cx - splitX) < bw * 0.06) {
       dragModeRef.current = 'split';
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
 
-    if (activeVertical === 'NAIL_STUDIO' && userPhotoCanvas) {
-      let best = -1;
-      let bestDist = 36;
-      anchors.nails.forEach((n, idx) => {
-        const d = Math.hypot(cx - n.x, cy - n.y);
-        if (d < bestDist) {
-          best = idx;
-          bestDist = d;
-        }
-      });
-      if (best >= 0) {
-        dragModeRef.current = 'nail';
-        draggingNailRef.current = best;
-        store.setSelectedNailIdx(best);
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }
+    if (zoom > 1) {
+      dragModeRef.current = 'nail';
+      panStartRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
     }
   }
 
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!canvasRef.current || dragModeRef.current === 'none') return;
+    if (!canvasRef.current || !rendererRef.current || dragModeRef.current === 'none') return;
     const rect = canvasRef.current.getBoundingClientRect();
-    const cx = Math.max(0, Math.min(CANVAS_W, ((e.clientX - rect.left) / rect.width) * CANVAS_W));
-    const cy = Math.max(20, Math.min(CANVAS_H - 20, ((e.clientY - rect.top) / rect.height) * CANVAS_H));
+    const { width: bw } = rendererRef.current.getBufferSize();
 
     if (dragModeRef.current === 'split') {
-      store.setSplitPct(Math.round((cx / CANVAS_W) * 100));
+      const cx = Math.max(0, Math.min(bw, ((e.clientX - rect.left) / rect.width) * bw));
+      store.setSplitPct(Math.round((cx / bw) * 100));
       return;
     }
 
-    const idx = draggingNailRef.current;
-    if (idx >= 0) {
-      const updated = anchors.nails.map((n, i) => (i === idx ? { ...n, x: cx, y: cy } : n));
-      store.setAnchorsForVertical(activeVertical, { ...anchors, source: 'manual', nails: updated });
+    if (dragModeRef.current === 'nail' && panStartRef.current && zoom > 1) {
+      const dx = (e.clientX - panStartRef.current.x) / rect.width / zoom;
+      const dy = (e.clientY - panStartRef.current.y) / rect.height / zoom;
+      setPan({
+        x: Math.max(0.1, Math.min(0.9, panStartRef.current.px - dx)),
+        y: Math.max(0.1, Math.min(0.9, panStartRef.current.py - dy)),
+      });
     }
   }
 
   function handleCanvasPointerUp() {
     dragModeRef.current = 'none';
+    panStartRef.current = null;
     draggingNailRef.current = -1;
-    // Ocultar siempre guía punteada al soltar (cero borde fijo)
     store.setSelectedNailIdx(-1);
   }
 
@@ -340,34 +339,58 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
          ===================================================================== */}
       {isCanvasVertical ? (
         <div className="editorial-card overflow-hidden">
-          <div className="relative w-full aspect-[4/3] max-h-[395px] bg-[#EFE9E3] overflow-hidden">
+          <div
+            className="relative w-full max-h-[60dvh] bg-[#161312] overflow-hidden flex items-center justify-center"
+            style={{
+              aspectRatio: userPhotoCanvas
+                ? `${userPhotoCanvas.width} / ${userPhotoCanvas.height}`
+                : '4 / 3',
+            }}
+          >
             <canvas
               ref={canvasRef}
               onPointerDown={handleCanvasPointerDown}
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerCancel={handleCanvasPointerUp}
-              className="w-full h-full object-cover touch-none block"
+              className="w-full h-full object-contain touch-none block"
             />
 
-            {/* Pill superior sutil */}
+            {/* Pill superior + Zoom 1x/2x/3x + Reset */}
             <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
-              <span className="px-3 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-medium truncate max-w-[74%]">
-                {analyzingAi ? 'Detectando rasgos...' : renderingHd ? 'Generando vista HD...' : aiStatusText}
+              <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-medium truncate max-w-[62%]">
+                {analyzingAi ? 'Analizando foto...' : renderingHd ? 'Aplicando diseño con IA...' : aiStatusText}
               </span>
-              {userPhotoCanvas && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    store.setUserPhoto(null, null);
-                    store.setAiStatusText('Toca tu foto o busca un diseño para probarlo');
-                  }}
-                  className="pointer-events-auto w-8 h-8 rounded-full glass-pill flex items-center justify-center text-[#1F1A18] shadow-sm"
-                  title="Volver al modelo"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 pointer-events-auto">
+                {userPhotoCanvas && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextZ: 1 | 2 | 3 = zoom === 1 ? 2 : zoom === 2 ? 3 : 1;
+                      setZoom(nextZ);
+                      if (nextZ === 1) setPan({ x: 0.5, y: 0.5 });
+                    }}
+                    className="h-8 px-2.5 rounded-full glass-pill text-[#1F1A18] text-[11px] font-bold shadow-sm"
+                    title="Zoom detalle"
+                  >
+                    🔍 {zoom}x
+                  </button>
+                )}
+                {userPhotoCanvas && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoom(1);
+                      store.setUserPhoto(null, null);
+                      store.setAiStatusText('Toma tu foto y aplica diseños reales con IA');
+                    }}
+                    className="w-8 h-8 rounded-full glass-pill flex items-center justify-center text-[#1F1A18] shadow-sm"
+                    title="Volver al modelo"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Dock flotante glassmórfico */}
@@ -413,15 +436,15 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
             />
           </div>
 
-          {/* Tarjeta activa del diseño + Vista Cloud HD solo cuando está habilitada (sin borrar diseño U1) */}
-          {(inspirationDataUrl || (canTryHd && userPhotoCanvas && (bootstrap?.hd_cloud_enabled || hdRenderedCanvas))) && (
+          {/* Barra protagonista AI-First: diseño elegido + CTA Aplicar con IA Real */}
+          {(inspirationDataUrl || (canTryHd && userPhotoCanvas)) && (
             <div className="px-4 py-3 bg-[#FAF7F4] flex items-center justify-between gap-3 border-t border-black/[0.04]">
               <div className="flex items-center gap-2.5 min-w-0">
                 {inspirationDataUrl && (
                   <img
                     src={inspirationDataUrl}
                     alt="Referencia"
-                    className="w-10 h-10 rounded-xl object-cover shadow-sm shrink-0"
+                    className="w-11 h-11 rounded-xl object-cover shadow-sm shrink-0"
                   />
                 )}
                 <div className="min-w-0">
@@ -445,35 +468,34 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
                 </div>
               </div>
 
-              {hdRenderedCanvas ? (
-                <button
-                  type="button"
-                  onClick={() => store.setHdRenderedCanvas(null, null)}
-                  className="min-h-[36px] px-3 rounded-full bg-white text-[#1F1A18] text-[11px] font-semibold ring-1 ring-black/10 shrink-0"
-                >
-                  Volver a edición rápida
-                </button>
-              ) : (
-                canTryHd &&
-                userPhotoCanvas &&
-                bootstrap?.hd_cloud_enabled && (
+              {canTryHd && userPhotoCanvas && bootstrap?.hd_cloud_enabled && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {hdRenderedCanvas && (
+                    <button
+                      type="button"
+                      onClick={() => store.setHdRenderedCanvas(null, null)}
+                      className="min-h-[38px] px-2.5 rounded-full bg-white text-[#1F1A18] text-[11px] font-semibold ring-1 ring-black/10"
+                    >
+                      Original
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={renderingHd}
                     onClick={() => requestPrivacy('hd')}
-                    className="min-h-[38px] px-3.5 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-[11px] font-semibold shadow-sm flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                    className="min-h-[40px] px-4 rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-60"
                   >
                     <Wand2 className="w-3.5 h-3.5" />
-                    {renderingHd ? 'Generando...' : 'Vista Realista IA'}
+                    {renderingHd ? 'Aplicando IA...' : hdRenderedCanvas ? 'Regenerar IA' : 'Aplicar con IA ✨'}
                   </button>
-                )
+                </div>
               )}
             </div>
           )}
 
-          {/* Controles rápidos visibles de Largo / Tamaño / Forma para Uñas (nunca se pierde el tamaño) */}
+          {/* Largo y Forma visibles para guiar la IA y la cotización de cita */}
           {activeVertical === 'NAIL_STUDIO' && vCatalog && (
-            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2.5">
+            <div className="px-4 py-3 bg-white border-t border-black/[0.05] space-y-2">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-[#78716C] shrink-0 mr-1">Largo:</span>
                 {vCatalog.lengths?.map((l: any) => (
@@ -509,24 +531,6 @@ export function StudioTab({ rendererRef, onProceedToBooking, onToast }: StudioTa
                   </button>
                 ))}
               </div>
-
-              {userPhotoCanvas && (
-                <div className="flex items-center gap-2.5 pt-0.5">
-                  <span className="text-[11px] font-semibold text-[#78716C] shrink-0">
-                    Ajuste en tu uña ({Math.round(nailSizeScale * 100)}%)
-                  </span>
-                  <input
-                    type="range"
-                    min="0.75"
-                    max="1.35"
-                    step="0.05"
-                    value={nailSizeScale}
-                    onChange={(e) => store.setNailSizeScale(parseFloat(e.target.value))}
-                    className="flex-1 accent-[var(--brand-primary)]"
-                    aria-label="Ajustar tamaño de uña sobre la foto"
-                  />
-                </div>
-              )}
             </div>
           )}
         </div>

@@ -132,3 +132,14 @@
 | **TASK-65** | `REQ-20` | `experience_web` | Aislar fotos por grupo anatómico (`hand` para Uñas vs `face` para Cejas/Pestañas/Cabello) en `store.ts` y `StudioTab.tsx` evitando que la mano quede quemada al cambiar de pestaña. | `VERIFY-V24-02` | `done` |
 | **TASK-66** | `REQ-20` | `experience_web` | Calibrar auto-captura en `visionEngine.ts` + `StudioCameraOverlay.tsx`: warmup `1.5s`, límites estrictos de silueta, verificación de quietud entre frames y conteo sostenido de 4 lecturas (`~1.4s`). | `VERIFY-V24-03` | `done` |
 | **TASK-67** | `REQ-20` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V24-01..04` | `done` |
+
+---
+
+## Fase 15: Estudio 100% AI-First v3.0 (Foto Original + Zoom, Enfoque Laplaciano, Alimentador IA de Diseños y Nano Banana 2-Etapas)
+| Task ID | Req. | Módulo / Schema | Descripción Atómica | Test ID en `verificar.py` | Estado |
+|---|---|---|---|---|---|
+| **TASK-68** | `REQ-21` | `pilot_api` | Nutrir catálogo curado a 24+ diseños en Uñas y 8+ por vertical, e implementar `POST /api/v1/public/designs/generate-ai` (`fal-ai/flux/schnell` + persistencia en librería del estudio). | `VERIFY-V30-01` | `done` |
+| **TASK-69** | `REQ-21` | `pilot_api` | Actualizar `hd_tryon.py` a pipeline 2-etapas (`openrouter/router/vision` extrae descripción exacta de referencia + `fal-ai/nano-banana-pro/edit` sobre **solo la foto del cliente** con `aspect_ratio` bloqueado). | `VERIFY-V30-02` | `done` |
+| **TASK-70** | `REQ-21` | `experience_web` | Reconstruir `StudioCameraOverlay.tsx` + `visionEngine.ts`: visor profesional con esquinas limpias (sin silueta fea), medidor de nitidez Laplaciano + quietud y auto-captura al enfocar bien. | `VERIFY-V30-03` | `done` |
+| **TASK-71** | `REQ-21` | `experience_web` | Reconstruir `StudioTab.tsx` + `DesignFinderSheet.tsx`: preservar relación de aspecto exacta de la foto original, eliminar overlays/stickers 2D sobre fotos reales, agregar zoom táctil `1x/2x/3x` y botón `Alimentar con IA`. | `VERIFY-V30-04` | `done` |
+| **TASK-72** | `REQ-21` | `qa` + `docker` | Certificar `verificar.py` (`static/contracts/unit`), `vite build`, Playwright `360x800`, `docker build` y push a GitHub/Render. | `VERIFY-V30-01..05` | `done` |

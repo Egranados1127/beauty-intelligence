@@ -23,9 +23,10 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
   const [facing, setFacing] = useState<'environment' | 'user'>(isNail ? 'environment' : 'user');
   const [autoCapture, setAutoCapture] = useState(true);
   const [aligned, setAligned] = useState(false);
+  const [sharpnessVal, setSharpnessVal] = useState(0);
   const [progress, setProgress] = useState(0);
   const [hint, setHint] = useState(
-    isNail ? 'Coloca tu mano abierta dentro de la silueta' : 'Centra tu rostro dentro del óvalo'
+    isNail ? 'Acerca tus dedos al centro y espera el enfoque' : 'Centra tu rostro cerca con buena luz'
   );
   const [cameraError, setCameraError] = useState<string | null>(null);
 
@@ -37,8 +38,10 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
     if (!open) return;
     capturedRef.current = false;
     stableHitsRef.current = 0;
+    lastCenterRef.current = null;
     setAligned(false);
     setProgress(0);
+    setSharpnessVal(0);
     setCameraError(null);
 
     let cancelled = false;
@@ -49,7 +52,11 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 960 } },
+          video: {
+            facingMode: facing,
+            width: { ideal: 1440 },
+            height: { ideal: 1920 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -94,16 +101,16 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
     c.toBlob(
       (blob) => {
         if (blob) {
-          onToast('Foto capturada');
+          onToast('Foto nítida capturada');
           onCaptureBlob(blob);
         }
       },
       'image/jpeg',
-      0.92
+      0.93
     );
   }
 
-  // Bucle inteligente de guía y auto-captura MediaPipe con warmup 1.6s y quietud real (4 lecturas estables)
+  // Bucle de enfoque real Laplaciano + quietud (sin siluetas rígidas): captura automática al enfocar nítido
   useEffect(() => {
     if (!open || cameraError) return;
     let timer: number | null = null;
@@ -114,54 +121,52 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
     async function tick() {
       if (!active || capturedRef.current) return;
       const vid = videoRef.current;
-      if (vid && vid.readyState >= 2 && autoCapture) {
+      if (vid && vid.readyState >= 2) {
         const res = await analyzeLiveFramingOnVideo(vertical, vid, facing === 'user');
         if (!active || capturedRef.current) return;
+        setSharpnessVal(res.sharpness);
 
-        let isSteady = false;
-        if (res.aligned && res.center) {
-          if (lastCenterRef.current) {
-            const moveDist = Math.hypot(
-              res.center.x - lastCenterRef.current.x,
-              res.center.y - lastCenterRef.current.y
-            );
-            isSteady = moveDist < 0.025;
+        if (autoCapture) {
+          let isSteady = false;
+          if (res.aligned && res.sharp && res.center) {
+            if (lastCenterRef.current) {
+              const moveDist = Math.hypot(
+                res.center.x - lastCenterRef.current.x,
+                res.center.y - lastCenterRef.current.y
+              );
+              isSteady = moveDist < 0.025;
+            } else {
+              isSteady = true;
+            }
+            lastCenterRef.current = res.center;
           } else {
-            isSteady = true;
+            lastCenterRef.current = null;
           }
-          lastCenterRef.current = res.center;
-        } else {
-          lastCenterRef.current = null;
-        }
 
-        if (res.aligned && isSteady) {
-          stableHitsRef.current += 1;
-          setAligned(true);
-          const remaining = Math.max(1, 4 - stableHitsRef.current);
-          setHint(
-            stableHitsRef.current >= 4
-              ? '¡Capturando ahora!'
-              : `${res.hint} (${remaining})`
-          );
-          setProgress(Math.min(100, stableHitsRef.current * 25));
-          if (stableHitsRef.current >= 4) {
-            triggerCapture();
-            return;
+          if (res.aligned && res.sharp && isSteady) {
+            stableHitsRef.current += 1;
+            setAligned(true);
+            setProgress(Math.min(100, Math.round((stableHitsRef.current / 3) * 100)));
+            const rem = Math.max(1, 3 - stableHitsRef.current);
+            setHint(stableHitsRef.current >= 3 ? '¡Enfoque listo!' : `Enfoque nítido · Mantén (${rem})`);
+            if (stableHitsRef.current >= 3) {
+              triggerCapture();
+              return;
+            }
+          } else {
+            stableHitsRef.current = 0;
+            setAligned(false);
+            setProgress(0);
+            setHint(res.aligned && res.sharp ? 'Mantén firme un instante...' : res.hint);
           }
-        } else {
-          stableHitsRef.current = 0;
-          setAligned(false);
-          setProgress(0);
-          setHint(res.aligned ? 'Mantén la mano o rostro más quieto...' : res.hint);
         }
       }
       if (active && !capturedRef.current) {
-        timer = window.setTimeout(tick, 350);
+        timer = window.setTimeout(tick, 340);
       }
     }
 
-    // Espera 1.6s iniciales antes de empezar auto-captura para dejar acomodar el teléfono
-    timer = window.setTimeout(tick, 1600);
+    timer = window.setTimeout(tick, 1400);
     return () => {
       active = false;
       if (timer) clearTimeout(timer);
@@ -170,11 +175,11 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
 
   if (!open) return null;
 
-  const strokeColor = aligned ? '#34D399' : 'rgba(255,255,255,0.78)';
+  const cornerCls = aligned ? 'border-emerald-400' : 'border-white/75';
 
   return (
     <div className="fixed inset-0 z-[70] bg-black flex flex-col justify-between select-none">
-      {/* Visor a pantalla completa 100dvh */}
+      {/* Visor limpio en relación nativa */}
       <video
         ref={videoRef}
         autoPlay
@@ -183,42 +188,25 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
         className={`absolute inset-0 w-full h-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`}
       />
 
-      {/* Sombra oscurecida exterior + Silueta guía translúcida */}
-      <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-        {isNail ? (
-          <svg viewBox="0 0 360 480" className="w-[88vw] max-w-[380px] h-[64vh] drop-shadow-[0_0_16px_rgba(0,0,0,0.45)]">
-            {/* Silueta anatómica de mano abierta con 5 dedos para guiar ubicación y tamaño */}
-            <path
-              d="M116 420 L114 316 L68 274 C58 264 62 248 76 250 L112 276 L112 162 C112 146 134 146 134 162 L138 242 L154 118 C156 102 180 102 182 118 L184 236 L204 128 C206 112 228 114 228 130 L226 244 L250 176 C255 162 276 168 272 184 L244 300 L242 420"
-              fill={aligned ? 'rgba(52, 211, 153, 0.12)' : 'rgba(255, 255, 255, 0.06)'}
-              stroke={strokeColor}
-              strokeWidth="3"
-              strokeDasharray={aligned ? 'none' : '8 6'}
-              strokeLinecap="round"
-              strokeLinejoin="round"
+      {/* Marco profesional minimalista con esquinas de enfoque (cero siluetas rígidas ni garabatos) */}
+      <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-8">
+        <div className="relative w-full max-w-[330px] aspect-[3/4]">
+          <span className={`absolute top-0 left-0 w-9 h-9 border-t-[3px] border-l-[3px] rounded-tl-2xl transition-colors ${cornerCls}`} />
+          <span className={`absolute top-0 right-0 w-9 h-9 border-t-[3px] border-r-[3px] rounded-tr-2xl transition-colors ${cornerCls}`} />
+          <span className={`absolute bottom-0 left-0 w-9 h-9 border-b-[3px] border-l-[3px] rounded-bl-2xl transition-colors ${cornerCls}`} />
+          <span className={`absolute bottom-0 right-0 w-9 h-9 border-b-[3px] border-r-[3px] rounded-br-2xl transition-colors ${cornerCls}`} />
+
+          {/* Aro central discreto de enfoque */}
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div
+              className={`w-16 h-16 rounded-full border transition-all duration-200 ${
+                aligned
+                  ? 'border-emerald-400 scale-105 bg-emerald-400/10'
+                  : 'border-white/35 scale-100'
+              }`}
             />
-          </svg>
-        ) : (
-          <svg viewBox="0 0 320 420" className="w-[82vw] max-w-[340px] h-[58vh] drop-shadow-[0_0_16px_rgba(0,0,0,0.45)]">
-            {/* Óvalo guía facial + línea sutil de altura de ojos/cejas */}
-            <ellipse
-              cx="160"
-              cy="205"
-              rx="108"
-              ry="148"
-              fill={aligned ? 'rgba(52, 211, 153, 0.10)' : 'rgba(255, 255, 255, 0.05)'}
-              stroke={strokeColor}
-              strokeWidth="3"
-              strokeDasharray={aligned ? 'none' : '8 6'}
-            />
-            <path
-              d="M95 178 L225 178 M160 95 L160 310"
-              stroke={aligned ? 'rgba(52,211,153,0.45)' : 'rgba(255,255,255,0.28)'}
-              strokeWidth="1.5"
-              strokeDasharray="4 4"
-            />
-          </svg>
-        )}
+          </div>
+        </div>
       </div>
 
       {/* Barra superior */}
@@ -233,7 +221,7 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
         </button>
 
         <div
-          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md flex items-center gap-1.5 max-w-[65%] truncate ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md flex items-center gap-1.5 max-w-[66%] truncate ${
             aligned ? 'bg-emerald-500/90 text-white' : 'bg-black/60 text-white'
           }`}
         >
@@ -252,7 +240,6 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
         </button>
       </div>
 
-      {/* Error si no hay cámara disponible */}
       {cameraError && (
         <div className="relative z-10 mx-6 my-auto p-5 rounded-3xl bg-white/95 text-center space-y-3">
           <p className="text-sm font-semibold text-[#1F1A18]">{cameraError}</p>
@@ -269,8 +256,12 @@ export function StudioCameraOverlay({ open, vertical, onCaptureBlob, onUploadIns
         </div>
       )}
 
-      {/* Barra inferior con disparador táctil grande y barra de progreso */}
+      {/* Barra inferior con progreso de enfoque + disparador táctil */}
       <div className="relative z-10 p-5 pb-7 bg-gradient-to-t from-black/80 via-black/40 to-transparent space-y-3">
+        <div className="flex items-center justify-center gap-2 text-[11px] text-white/75">
+          <span>Nitidez: {sharpnessVal >= 120 ? 'Óptima' : 'Ajustando enfoque...'}</span>
+        </div>
+
         {autoCapture && progress > 0 && (
           <div className="w-48 h-1.5 mx-auto rounded-full bg-white/25 overflow-hidden">
             <div className="h-full bg-emerald-400 transition-all duration-200" style={{ width: `${progress}%` }} />

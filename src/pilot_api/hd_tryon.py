@@ -98,37 +98,101 @@ def detect_configured_hd_provider() -> Optional[tuple[str, str]]:
     return None
 
 
+def _closest_fal_aspect_ratio(photo_bytes: bytes) -> str:
+    """Calcula la relación de aspecto soportada más cercana a la foto original para evitar recortes."""
+    if Image is None:
+        return "3:4"
+    try:
+        with Image.open(io.BytesIO(photo_bytes)) as im:
+            w, h = im.size
+        if h <= 0:
+            return "1:1"
+        r = w / h
+        choices = [
+            ("9:16", 9 / 16),
+            ("2:3", 2 / 3),
+            ("3:4", 3 / 4),
+            ("4:5", 4 / 5),
+            ("1:1", 1.0),
+            ("5:4", 5 / 4),
+            ("4:3", 4 / 3),
+            ("3:2", 3 / 2),
+            ("16:9", 16 / 9),
+        ]
+        return min(choices, key=lambda c: abs(c[1] - r))[0]
+    except Exception:
+        return "3:4"
+
+
+def _describe_reference_via_fal_vlm(
+    api_key: str,
+    ref_bytes: bytes,
+    vertical_code: str,
+) -> Optional[str]:
+    """Etapa 1 VLM: extrae descripción visual exacta del diseño de referencia sin confundir la pose."""
+    ref_uri = "data:image/jpeg;base64," + base64.b64encode(ref_bytes).decode("ascii")
+    payload = {
+        "model": "google/gemini-2.5-flash",
+        "prompt": (
+            f"Describe ONLY the beauty design in this {vertical_code} reference photo in 2 concise sentences for a beauty editor: "
+            "base color, accent colors, exact pattern or artwork motifs (characters, bows, lines, glitter, french tips, marble veins, chrome), "
+            "and surface finish (gloss/matte/pearl). Do NOT mention hand pose, background, or camera angle."
+        ),
+        "system_prompt": "Return only the concise visual design specification, no intro or filler.",
+        "image_urls": [ref_uri],
+    }
+    try:
+        req = urllib.request.Request(
+            "https://fal.run/openrouter/router/vision",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Key {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=12.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        out = (data.get("output") or "").strip()
+        return out[:350] if out else None
+    except Exception:
+        return None
+
+
 def _build_beauty_edit_prompt(
     vertical_code: str,
     design_spec: Dict[str, Any],
     has_ref: bool,
+    ref_description: Optional[str] = None,
 ) -> str:
     design_name = str(design_spec.get("design_name") or "Natural Gloss")
     shape = str(design_spec.get("shape") or "NATURAL")
+    length = str(design_spec.get("length") or "CORTO")
     target_hex = str(design_spec.get("target_hex") or "#8B2635")
     finish = str(design_spec.get("finish") or "gloss")
+    detail_clause = f" Design details to paint: {ref_description}." if ref_description else ""
 
     if vertical_code == "NAIL_STUDIO":
         base = (
-            f"Photorealistic beauty salon manicure edit on Image 1 (hand photo). "
-            f"Modify ONLY the fingernails, keeping skin tone, knuckles, fingers, pose, lighting and background 100% identical. "
-            f"Apply nail design '{design_name}', nail shape '{shape}', color {target_hex}, finish '{finish}', "
-            f"with seamless natural cuticle blend and realistic gel gloss reflection."
+            f"Edit ONLY the fingernails in the provided hand photo. "
+            f"STRICTLY PRESERVE 100% of the original photo's exact camera framing, zoom level, background objects, skin tone, knuckles, creases, and lighting unchanged — do NOT zoom in, do NOT replace the hand or pose. "
+            f"Apply salon manicure '{design_name}', nail shape '{shape}', nail length '{length}', main color {target_hex}, finish '{finish}', "
+            f"with natural seamless cuticles and realistic gel shine.{detail_clause}"
         )
     elif vertical_code == "BROW_STUDIO":
         base = (
-            f"Photorealistic brow studio edit on Image 1 (portrait photo). "
-            f"Modify ONLY the eyebrows, keeping eyes, forehead skin pores, hair, lighting and background 100% identical. "
-            f"Apply style '{design_name}' in pigment {target_hex} with realistic hair-like strokes and clean natural brow arch."
+            f"Edit ONLY the eyebrows in the provided portrait photo. "
+            f"STRICTLY PRESERVE 100% of the face, eyes, skin pores, hair, expression, camera framing and background unchanged. "
+            f"Shape and fill the eyebrows with '{design_name}' in pigment {target_hex}, realistic micro hair-strokes and clean arch.{detail_clause}"
         )
     else:
         base = (
-            f"Photorealistic hair salon edit on Image 1 (portrait photo). "
-            f"Modify ONLY the hair color/technique to '{design_name}' tone {target_hex}, "
-            f"keeping face, skin, eyes, clothes and background 100% identical with natural strands and shine."
+            f"Edit ONLY the hair strands in the provided portrait photo. "
+            f"STRICTLY PRESERVE 100% of the face, skin, eyes, clothing, framing and background unchanged. "
+            f"Apply '{design_name}' tone {target_hex} with realistic natural hair texture and light reflections.{detail_clause}"
         )
-    if has_ref:
-        base += " Transfer the exact color palette, pattern and finish from Image 2 onto the edited region in Image 1."
+    if has_ref and not ref_description:
+        base += " Transfer only the nail/brow/hair color palette and artwork onto Image 1 without copying Image 2's hand or background."
     return base
 
 
@@ -137,7 +201,7 @@ def _download_image_as_jpeg_b64(image_url: str) -> Optional[str]:
         return image_url
     if not image_url.startswith("https://"):
         return None
-    req = urllib.request.Request(image_url, headers={"User-Agent": "BeautyIntelligence/2.4"})
+    req = urllib.request.Request(image_url, headers={"User-Agent": "BeautyIntelligence/3.0"})
     with urllib.request.urlopen(req, timeout=20.0) as resp:
         raw = resp.read(6 * 1024 * 1024)
     if Image is not None:
@@ -156,17 +220,30 @@ def _call_fal_nano_banana_zdr(
     design_spec: Dict[str, Any],
     vertical_code: str,
 ) -> Optional[str]:
-    """Invoca fal.ai Nano Banana Pro / Edit (o FLUX Kontext) con data URIs limpias sin EXIF."""
+    """Pipeline 2-etapas ZDR: VLM traduce referencia -> Nano Banana Pro edita SOLO la foto del usuario."""
     model = os.environ.get("BEAUTY_FAL_MODEL", "fal-ai/nano-banana-pro/edit").strip("/")
     url = f"https://fal.run/{model}"
     photo_uri = "data:image/jpeg;base64," + base64.b64encode(clean_photo_bytes).decode("ascii")
-    image_urls = [photo_uri]
+
+    ref_desc: Optional[str] = None
     if ref_bytes:
+        ref_desc = _describe_reference_via_fal_vlm(api_key, ref_bytes, vertical_code)
+
+    # Enviar ÚNICAMENTE la foto del usuario para garantizar 0% reemplazo de encuadre/pose
+    image_urls = [photo_uri]
+    if ref_bytes and not ref_desc:
         image_urls.append("data:image/jpeg;base64," + base64.b64encode(ref_bytes).decode("ascii"))
 
     payload: Dict[str, Any] = {
-        "prompt": _build_beauty_edit_prompt(vertical_code, design_spec, bool(ref_bytes)),
+        "prompt": _build_beauty_edit_prompt(
+            vertical_code,
+            design_spec,
+            has_ref=bool(ref_bytes and not ref_desc),
+            ref_description=ref_desc,
+        ),
         "image_urls": image_urls,
+        "aspect_ratio": _closest_fal_aspect_ratio(clean_photo_bytes),
+        "resolution": "1K",
         "output_format": "jpeg",
     }
     if "kontext" in model:
@@ -181,7 +258,7 @@ def _call_fal_nano_banana_zdr(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=40.0) as resp:
+    with urllib.request.urlopen(req, timeout=45.0) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     imgs = data.get("images") or ([] if not data.get("image") else [data["image"]])
     if imgs and imgs[0].get("url"):

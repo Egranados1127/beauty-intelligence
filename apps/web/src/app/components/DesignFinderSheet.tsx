@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Drawer } from 'vaul';
-import { Clipboard, Link2, Search, Sparkles, Upload, X } from 'lucide-react';
-import { importDesignFromUrl, searchDesigns } from '../api';
+import { Clipboard, Link2, Search, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { generateAiDesigns, importDesignFromUrl, searchDesigns } from '../api';
 import { downscaleImageFile, extractDominantPalette, loadImageToCanvas } from '../visionEngine';
 import type { VerticalCode } from '../types';
 
@@ -27,13 +27,16 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
   const [activeTag, setActiveTag] = useState('Todos');
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
+  const [feedingAi, setFeedingAi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [data, setData] = useState<{
     vertical_label: string;
     quick_tags?: string[];
+    ai_generated?: any[];
     curated: any[];
     web_results: any[];
+    ai_feeder_enabled?: boolean;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -57,21 +60,64 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
     }
   }, [open, vertical]);
 
+  async function handleFeedWithAi() {
+    setFeedingAi(true);
+    try {
+      const theme = query.trim() || (activeTag !== 'Todos' ? activeTag : '');
+      const res = await generateAiDesigns(vertical, theme, 4);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              ai_generated: res.ai_generated?.length ? res.ai_generated : res.generated,
+            }
+          : prev
+      );
+      onToast(
+        res.provider === 'fal-flux-schnell'
+          ? `¡IA generó ${res.generated.length} diseños nuevos en tu librería!`
+          : 'Nuevas sugerencias agregadas'
+      );
+    } catch {
+      onToast('No pudimos generar nuevos diseños IA ahora.');
+    } finally {
+      setFeedingAi(false);
+    }
+  }
+
   function handleSelectCurated(item: any) {
     setApplyingId(item.id);
     try {
       onApplyDesign({
         dataUrl: item.preview_url,
         textureCanvas: null,
-        palette: [item.hex, item.accent_hex || '#FFFFFF'],
+        palette: item.palette || [item.hex || item.primary_hex || '#8B2635', item.accent_hex || '#FFFFFF'],
         title: item.title,
-        primaryHex: item.hex,
+        primaryHex: item.hex || item.primary_hex,
         accentHex: item.accent_hex || '#FFFFFF',
         designCode: item.design_code,
         shape: item.shape,
       });
       onOpenChange(false);
-      onToast(`Aplicado "${item.title}" respetando tu tamaño`);
+      onToast(`Estilo "${item.title}" listo para aplicar con IA`);
+    } finally {
+      setApplyingId(null);
+    }
+  }
+
+  async function handleSelectAiDesign(item: any) {
+    setApplyingId(item.id);
+    try {
+      onApplyDesign({
+        dataUrl: item.preview_url,
+        textureCanvas: null,
+        palette: item.palette || ['#8B2635', '#D4A373'],
+        title: item.title,
+        primaryHex: item.primary_hex || item.palette?.[0],
+        accentHex: item.palette?.[1] || '#FFFFFF',
+      });
+      onOpenChange(false);
+      onToast(`"${item.title}" seleccionado — toca Aplicar Diseño con IA`);
     } finally {
       setApplyingId(null);
     }
@@ -91,7 +137,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
         accentHex: palette[1] || '#FFFFFF',
       });
       onOpenChange(false);
-      onToast('Paleta del diseño aplicada a tu foto');
+      onToast('Referencia cargada — toca Aplicar Diseño con IA');
     } catch {
       onToast('Esa imagen externa tardó en responder; prueba otra.');
     } finally {
@@ -115,7 +161,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
       });
       setUrlInput('');
       onOpenChange(false);
-      onToast('Diseño importado y aplicado a tu foto');
+      onToast('Diseño importado — toca Aplicar Diseño con IA');
     } catch (err: any) {
       onToast(err.message || 'Usa un enlace directo a imagen (.jpg/.png) o sube captura.');
     } finally {
@@ -136,7 +182,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
         accentHex: palette[1] || '#FFFFFF',
       });
       onOpenChange(false);
-      onToast('Diseño cargado y aplicado manteniendo tu tamaño');
+      onToast('Diseño cargado — toca Aplicar Diseño con IA');
     } catch {
       onToast('No pudimos leer esa imagen.');
     }
@@ -167,16 +213,16 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/45 backdrop-blur-[2px] z-50" />
-        <Drawer.Content className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-3xl max-h-[88dvh] flex flex-col max-w-2xl mx-auto outline-none shadow-2xl">
+        <Drawer.Content className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-3xl max-h-[89dvh] flex flex-col max-w-2xl mx-auto outline-none shadow-2xl">
           <div className="mx-auto w-12 h-1.5 rounded-full bg-[#DFD5CC] my-3 shrink-0" />
 
           <div className="px-5 pb-3 flex items-center justify-between gap-3 border-b border-[#F2ECE6]">
             <div>
               <Drawer.Title className="font-display font-semibold text-lg text-[#1F1A18]">
-                Busca tu diseño (sin salir de la app)
+                Busca o crea tu diseño
               </Drawer.Title>
               <p className="text-xs text-[#78716C]">
-                {data?.vertical_label || 'Tendencias'} · Toca cualquiera y se aplica directo en tu foto
+                {data?.vertical_label || 'Tendencias'} · Nutre con IA o elige un estilo para tu foto
               </p>
             </div>
             <button
@@ -190,7 +236,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
           </div>
 
           <div className="p-4 overflow-y-auto space-y-4">
-            {/* Buscador + Chips rápidos */}
+            {/* Buscador + Botón Alimentar con IA */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -205,7 +251,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Ej. francesa, aura, vino, cat-eye, balayage..."
+                  placeholder="Ej. flores secas, coquette, francesa, balayage..."
                   className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl bg-[#FAF7F4] border border-black/[0.07] text-xs focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>
@@ -216,6 +262,21 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                 Buscar
               </button>
             </form>
+
+            {/* Botón Protagonista: Alimentar herramienta con IA */}
+            <button
+              type="button"
+              disabled={feedingAi}
+              onClick={handleFeedWithAi}
+              className="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[#B57B5E] text-white text-xs font-semibold shadow-sm flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
+            >
+              <Wand2 className="w-4 h-4" />
+              {feedingAi
+                ? 'Creando 4 diseños nuevos con IA...'
+                : query.trim()
+                ? `✨ Alimentar galería IA con "${query.trim()}"`
+                : '✨ Alimentar con 4 diseños nuevos de IA'}
+            </button>
 
             {data?.quick_tags && (
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -230,9 +291,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                       runSearch(nextQ);
                     }}
                     className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors ${
-                      activeTag === tag
-                        ? 'bg-[var(--brand-primary)] text-white'
-                        : 'bg-[#FAF7F4] text-[#57534E]'
+                      activeTag === tag ? 'bg-[#1F1A18] text-white' : 'bg-[#FAF7F4] text-[#57534E]'
                     }`}
                   >
                     {tag}
@@ -241,18 +300,43 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
               </div>
             )}
 
-            {/* 1. Estilos editoriales curados listos en 1 toque */}
             {loading ? (
               <div className="grid grid-cols-2 gap-2.5">
                 {[1, 2, 3, 4].map((n) => (
-                  <div key={n} className="h-20 rounded-2xl bg-[#EFE9E2] animate-pulse" />
+                  <div key={n} className="h-24 rounded-2xl bg-[#EFE9E2] animate-pulse" />
                 ))}
               </div>
             ) : (
               <>
+                {/* 1. Diseños Generados y Guardados por la IA del Salón */}
+                {data?.ai_generated && data.ai_generated.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--brand-primary)] flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" /> Creados por tu IA ({data.ai_generated.length})
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {data.ai_generated.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={applyingId !== null}
+                          onClick={() => handleSelectAiDesign(item)}
+                          className="group relative aspect-square rounded-2xl overflow-hidden bg-[#F4EFEA] text-left ring-1 ring-black/[0.08] active:scale-[0.98]"
+                        >
+                          <img src={item.preview_url} alt={item.title} className="w-full h-full object-cover" />
+                          <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/75 to-transparent">
+                            <span className="text-[11px] font-semibold text-white line-clamp-1">{item.title}</span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Catálogo curado nutrido (24+ estilos uñas / 6-7 por vertical) */}
                 <div className="space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#78716C] flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--brand-primary)]" /> Diseños Listos para Probar
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#78716C]">
+                    Estilos del Salón ({data?.curated?.length || 0})
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {(data?.curated || []).map((c) => (
@@ -272,7 +356,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                           <div className="text-xs font-semibold text-[#1F1A18] truncate">{c.title}</div>
                           <div className="flex items-center gap-1 mt-1">
                             <span className="w-3 h-3 rounded-full ring-1 ring-black/15" style={{ backgroundColor: c.hex }} />
-                            <span className="text-[10px] text-[#78716C]">Tocar para aplicar</span>
+                            <span className="text-[10px] text-[#78716C]">Elegir estilo</span>
                           </div>
                         </div>
                       </button>
@@ -280,11 +364,11 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                   </div>
                 </div>
 
-                {/* 2. Galería Web en Vivo dentro de la app */}
+                {/* 3. Galería Web en Vivo */}
                 {data?.web_results && data.web_results.length > 0 && (
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#78716C]">
-                      Fotos Reales de la Web (toca para extraer tono)
+                      Inspiración Web Real
                     </div>
                     <div className="grid grid-cols-3 gap-2.5">
                       {data.web_results.map((item) => (
@@ -293,18 +377,11 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                           type="button"
                           disabled={applyingId !== null}
                           onClick={() => handleSelectWebPhoto(item)}
-                          className="group relative aspect-square rounded-2xl overflow-hidden bg-[#F4EFEA] text-left ring-1 ring-black/[0.06] active:scale-[0.97] transition-transform"
+                          className="group relative aspect-square rounded-2xl overflow-hidden bg-[#F4EFEA] text-left ring-1 ring-black/[0.06] active:scale-[0.97]"
                         >
-                          <img
-                            src={item.proxy_url}
-                            alt={item.title}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
+                          <img src={item.proxy_url} alt={item.title} loading="lazy" className="w-full h-full object-cover" />
                           <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/75 to-transparent">
-                            <span className="text-[10px] font-medium text-white line-clamp-1">
-                              {applyingId === item.id ? 'Aplicando...' : item.title}
-                            </span>
+                            <span className="text-[10px] font-medium text-white line-clamp-1">{item.title}</span>
                           </div>
                         </button>
                       ))}
@@ -314,10 +391,10 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
               </>
             )}
 
-            {/* 3. Importar captura propia o link directo sin salir de la app */}
+            {/* 4. Subir captura propia / URL directa */}
             <div className="p-3.5 rounded-2xl bg-[#FAF7F4] space-y-2.5 mb-3">
               <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#78716C]">
-                ¿Guardaste una foto o captura de Pinterest / Instagram?
+                ¿Tienes tu propia foto o enlace de referencia?
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -325,7 +402,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                   onClick={() => fileInputRef.current?.click()}
                   className="min-h-[42px] px-3.5 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold flex items-center gap-1.5"
                 >
-                  <Upload className="w-3.5 h-3.5" /> Subir captura o foto
+                  <Upload className="w-3.5 h-3.5" /> Subir diseño
                 </button>
                 <button
                   type="button"
@@ -342,7 +419,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                     type="url"
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
-                    placeholder="O pega enlace directo https://... de una imagen"
+                    placeholder="Enlace directo https://... de imagen"
                     className="w-full min-h-[38px] pl-8 pr-2.5 rounded-xl bg-white border border-black/[0.08] text-[11px] focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                 </div>
@@ -361,7 +438,7 @@ export function DesignFinderSheet({ open, onOpenChange, vertical, onApplyDesign,
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) handleLocalFileOrBlob(f, 'Captura de referencia');
+                  if (f) handleLocalFileOrBlob(f, 'Diseño de referencia');
                   e.target.value = '';
                 }}
               />

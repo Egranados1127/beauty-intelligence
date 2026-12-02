@@ -196,6 +196,17 @@ export function importDesignFromUrl(
   });
 }
 
+export function generateAiDesigns(
+  vertical_code: string,
+  theme = '',
+  count = 4
+): Promise<{ vertical_code: string; provider: string; generated: any[]; ai_generated: any[] }> {
+  return apiJson('/api/v1/public/designs/generate-ai', {
+    method: 'POST',
+    body: JSON.stringify({ vertical_code, theme, count }),
+  });
+}
+
 export function renderHdTryOn(
   slug: string,
   token: string | null,
